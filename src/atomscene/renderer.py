@@ -20,6 +20,10 @@ _FORMATS = {
     ".tiff": "TIFF",
     ".webp": "WEBP",
 }
+_SAVE_OPTIONS = {
+    "JPEG": {"quality": 95, "subsampling": 0},
+    "WEBP": {"lossless": True},
+}
 
 
 class Renderer:
@@ -56,8 +60,7 @@ class Renderer:
             if transparent
             else Image.fromarray(pixels)
         )
-        options = {"lossless": True} if image_format == "WEBP" else {}
-        image.save(output, format=image_format, **options)
+        image.save(output, format=image_format, **_SAVE_OPTIONS.get(image_format, {}))
         return output
 
 

@@ -110,6 +110,14 @@ def test_nested_templates_can_move_or_flatten(tmp_path):
         assert actual.output == expected.output
 
 
+def test_builtin_templates_lists_usable_names():
+    names = RenderConfig.builtin_templates()
+    assert "default" in names
+    assert names == tuple(sorted(set(names)))
+    for name in names:
+        RenderConfig(use=[name]).expanded()
+
+
 def test_template_and_material_cycles_report_the_chain(tmp_path):
     first = tmp_path / "first.toml"
     first.write_text('use = ["second.toml"]\n')

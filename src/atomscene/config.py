@@ -28,6 +28,7 @@ Positive = Annotated[StrictFloat, Field(gt=0)]
 Unit = Annotated[StrictFloat, Field(ge=0, le=1)]
 Shininess = Annotated[StrictFloat, Field(ge=0, le=128)]
 _INDEX = re.compile(r"index(?: +[1-9][0-9]*)+")
+_TEMPLATES = files("atomscene").joinpath("templates")
 
 
 def _vector_input(value):
@@ -181,6 +182,17 @@ class RenderConfig(_Config):
 
     _source: Path | None = PrivateAttr(default=None)
 
+    @staticmethod
+    def builtin_templates() -> tuple[str, ...]:
+        """Return the built-in names accepted by `use`, in alphabetical order."""
+        return tuple(
+            sorted(
+                entry.name.removesuffix(".toml")
+                for entry in _TEMPLATES.iterdir()
+                if entry.name.endswith(".toml") and entry.is_file()
+            )
+        )
+
     @classmethod
     def load(cls, source: str | Path) -> "RenderConfig":
         source = Path(source).expanduser().resolve()
@@ -251,7 +263,7 @@ def _expand(config: RenderConfig, merged: dict, chain: list[str]) -> None:
             source = (directory / Path(ref).expanduser()).resolve()
             name = str(source)
         else:
-            source = files("atomscene").joinpath("templates", f"{ref}.toml")
+            source = _TEMPLATES.joinpath(f"{ref}.toml")
             name = ref
         if name in chain:
             raise ValueError(f"template cycle: {' → '.join([*chain, name])}")

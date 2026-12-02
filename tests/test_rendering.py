@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 from ase import Atoms
-from PIL import Image
+from PIL import Image, JpegImagePlugin
 from typer.testing import CliRunner
 
 from atomscene import RenderConfig, render
@@ -146,6 +146,8 @@ def test_output_format_from_extension(tmp_path, suffix, image_format, mode):
             mode,
             (180, 120),
         )
+        if image_format == "JPEG":
+            assert JpegImagePlugin.get_sampling(image) == 0
 
 
 def test_cli_writes_default_png_and_reports_invalid_extension(tmp_path):

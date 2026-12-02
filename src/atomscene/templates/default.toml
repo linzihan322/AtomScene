@@ -13,7 +13,7 @@ between = ["all", "all"]
 material = "standard"
 
 [lighting.lights.key]
-direction = [0.60, -0.80, -1.00]
+direction = [0.66, -0.88, -1.00]
 color = "#ffffff"
 intensity = 0.95
 
