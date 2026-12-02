@@ -39,6 +39,7 @@ class Renderer:
             off_screen=True,
             window_size=(settings.width, settings.height),
             lighting="none",
+            image_scale=1,
         )
         try:
             plotter.set_background("#000000" if transparent else settings.background)

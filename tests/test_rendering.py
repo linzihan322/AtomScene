@@ -1,5 +1,6 @@
 import numpy as np
 import pytest
+import pyvista as pv
 from ase import Atoms
 from PIL import Image, JpegImagePlugin
 from typer.testing import CliRunner
@@ -148,6 +149,16 @@ def test_output_format_from_extension(tmp_path, suffix, image_format, mode):
         )
         if image_format == "JPEG":
             assert JpegImagePlugin.get_sampling(image) == 0
+
+
+def test_output_dimensions_ignore_global_image_scale(tmp_path, monkeypatch):
+    monkeypatch.setattr(pv.global_theme, "image_scale", 2)
+
+    output = render(Atoms("O"), config=settings(), output=tmp_path / "atom.png")
+
+    with Image.open(output) as image:
+        assert image.size == (180, 120)
+    assert pv.global_theme.image_scale == 2
 
 
 def test_cli_writes_default_png_and_reports_invalid_extension(tmp_path):
