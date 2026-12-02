@@ -71,6 +71,33 @@ def test_split_bond_uses_endpoint_colors_with_uniform_opacity(tmp_path):
     assert image[60, 108] == pytest.approx([0, 0, 255, 128], abs=2)
 
 
+def test_periodic_bonds_draw_only_the_two_half_bonds(tmp_path):
+    atoms = Atoms(
+        "OH",
+        positions=[[0.3, 0, 0], [1.7, 0, 0]],
+        cell=[2, 3, 3],
+        pbc=[True, False, False],
+    )
+    config = settings(
+        atoms=[
+            {"selector": "all", "visible": False},
+            {"selector": "O", "color": "#ff0000"},
+            {"selector": "H", "color": "#0000ff"},
+        ],
+        bonds=[
+            {
+                "between": ["all", "all"],
+                "material": {"ambient": 1, "diffuse": 0, "specular": 0},
+            }
+        ],
+        camera={"target": [1, 0, 0], "parallel_scale": 0.9},
+    )
+    image = pixels(atoms, config, tmp_path)
+    assert image[60, 30].tolist() == [255, 0, 0, 255]
+    assert image[60, 150].tolist() == [0, 0, 255, 255]
+    assert not image[60, [13, 90, 165], 3].any()
+
+
 @pytest.mark.parametrize("projection", ["orthographic", "perspective"])
 def test_camera_zoom_enlarges_render(projection, tmp_path):
     config = settings(camera={"projection": projection})

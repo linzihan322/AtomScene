@@ -30,13 +30,17 @@ class AtomStyle:
 
 @dataclass(slots=True)
 class BondStyle:
-    """An undirected bond with one-based atom indices and a diameter in Å."""
+    """A bond with one-based atom indices and a diameter in Å.
+
+    Shift the second atom by `shift @ cell` to locate its periodic image.
+    """
 
     pair: tuple[int, int]
     width: float
     color: str
     visible: bool
     material: Material
+    shift: tuple[int, int, int] = (0, 0, 0)
 
 
 @dataclass(slots=True)
@@ -92,7 +96,9 @@ class Evaluator:
         if not np.isfinite(positions).all() or not np.isfinite(atoms.cell.array).all():
             raise ValueError("atom positions and cell vectors must be finite")
         radii = np.array([style["radius"] for style in atom_styles])
-        pairs = _bond_pairs(config, positions, radii, selections)
+        pairs, shifts = _bond_pairs(
+            config.bonding, positions, radii, selections, atoms.pbc, atoms.cell
+        )
         bond_styles = _styles(
             config.bonds,
             (_pairs(rule.between, selections, *pairs.T) for rule in config.bonds),
@@ -101,10 +107,12 @@ class Evaluator:
             {"between"},
         )
         bonds = []
-        for pair, style in zip(pairs + 1, bond_styles, strict=True):
+        for pair, shift, style in zip(pairs + 1, shifts, bond_styles, strict=True):
             first, second = map(int, pair)
             _require(style, ("width", "color"), f"bond {first}–{second}")
-            bonds.append(BondStyle((first, second), **style))
+            bonds.append(
+                BondStyle((first, second), shift=tuple(map(int, shift)), **style)
+            )
 
         bond_widths = np.zeros(len(atoms))
         if bonds:
@@ -169,32 +177,76 @@ def _pairs(between, selections, left, right):
     return (first[left] & second[right]) | (second[left] & first[right])
 
 
-def _bond_pairs(config, positions, radii, selections):
-    rules = [rule for rule in config.bonding if rule.enabled]
-    if len(radii) < 2 or not any(rule.calculate for rule in rules):
-        return np.empty((0, 2), dtype=int)
+def _bond_pairs(rules, positions, radii, selections, pbc, cell):
+    rules = [rule for rule in rules if rule.enabled]
+    for index in range(len(rules) - 1, -1, -1):
+        if rules[index].between == ("all", "all"):
+            rules = rules[index:]
+            break
+    periodic = pbc.any() and any(rule.calculate and rule.periodic for rule in rules)
+    if len(radii) < (1 if periodic else 2) or not any(rule.calculate for rule in rules):
+        return np.empty((0, 2), dtype=int), np.empty((0, 3), dtype=int)
+    max_radius = radii.max()
     maximum = max(
-        rule.cutoff if rule.cutoff is not None else rule.radius_factor * 2 * radii.max()
+        rule.cutoff if rule.cutoff is not None else rule.radius_factor * 2 * max_radius
         for rule in rules
         if rule.calculate
     )
-    left, right, distances = primitive_neighbor_list(
-        "ijd", [False] * 3, np.zeros((3, 3)), positions, np.nextafter(maximum, np.inf)
+    if periodic:
+        present = np.any(cell.array != 0, axis=1)
+        if (
+            np.any(pbc & ~present)
+            or np.linalg.matrix_rank(cell.array[present]) != present.sum()
+        ):
+            raise ValueError(
+                "periodic bonding requires independent cell vectors and a vector for every periodic axis"
+            )
+        search_cell = cell.complete().array
+        search_positions = positions
+    else:
+        search_positions = positions - positions.min(axis=0)
+        search_cell = np.diag(np.maximum(search_positions.max(axis=0), 1))
+    left, right, distances, shifts = primitive_neighbor_list(
+        "ijdS",
+        pbc if periodic else (False, False, False),
+        search_cell,
+        search_positions,
+        np.nextafter(maximum, np.inf),
+        max_nbins=len(positions),
     )
-    forward = (left < right) & (distances > 0)
-    left, right, distances = left[forward], right[forward], distances[forward]
+    forward = left < right
+    if periodic:
+        x, y, z = shifts.T
+        first_nonzero = np.where(x != 0, x, np.where(y != 0, y, z))
+        forward |= (left == right) & (first_nonzero > 0)
+    forward &= distances > 0
+    left, right, distances, shifts = (
+        values[forward] for values in (left, right, distances, shifts)
+    )
     bonded = np.zeros(len(left), dtype=bool)
     radius_sum = radii[left] + radii[right]
+    images = shifts.any(axis=1) if periodic else None
     for rule in rules:
         match = _pairs(rule.between, selections, left, right)
         if not rule.calculate:
             bonded[match] = False
-        elif rule.cutoff is not None:
-            bonded[match] = distances[match] <= rule.cutoff
-        else:
-            bonded[match] = distances[match] <= rule.radius_factor * radius_sum[match]
+            continue
+        cutoff = (
+            rule.cutoff
+            if rule.cutoff is not None
+            else rule.radius_factor * radius_sum[match]
+        )
+        within = distances[match] <= cutoff
+        if images is not None and not rule.periodic:
+            within &= ~images[match]
+        bonded[match] = within
     pairs = np.column_stack((left[bonded], right[bonded]))
-    return pairs[np.lexsort((pairs[:, 1], pairs[:, 0]))]
+    shifts = shifts[bonded]
+    keys = (pairs[:, 1], pairs[:, 0])
+    if periodic:
+        keys = (*shifts.T[::-1], *keys)
+    order = np.lexsort(keys)
+    return pairs[order], shifts[order]
 
 
 def _styles(rules, matches, count, materials, excluded):

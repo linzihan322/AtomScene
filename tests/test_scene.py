@@ -7,7 +7,7 @@ from ase.data import chemical_symbols
 from ase.io import read
 
 from atomscene import Evaluator, RenderConfig
-from atomscene.config import AtomConfig
+from atomscene.config import AtomConfig, BondingConfig
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 
@@ -148,7 +148,7 @@ def test_bonding_order_distances_and_display_radius():
         atoms,
         use=["default", "licorice"],
         bonding=[
-            {"between": ["H", "O"], "cutoff": 1.1},
+            {"between": ["H", "O"], "cutoff": 1.1, "periodic": False},
             {"between": ["index 2", "O"], "calculate": False},
         ],
         bonds=[{"between": ["index 3", "O"], "width": 0.4, "visible": False}],
@@ -160,6 +160,45 @@ def test_bonding_order_distances_and_display_radius():
     assert [atom.draw_radius for atom in scene.atoms] == pytest.approx(
         [0.2, 0.12, 0.2, 0.12]
     )
+
+
+def test_periodic_bonds_respect_pbc_and_round_trip(tmp_path):
+    source = tmp_path / "periodic.toml"
+    source.write_text(
+        'use = ["default"]\n[[bonding]]\nbetween = ["all", "all"]\ncutoff = 0.4\n'
+    )
+    config = RenderConfig.load(source)
+    atoms = Atoms(
+        "H3",
+        positions=[[0.12, 0.1, 0], [2.08, 9.9, 0], [9.92, 0.1, 0]],
+        cell=[[10, 0, 0], [2, 10, 0], [0, 0, 0]],
+        pbc=[False, True, False],
+    )
+    evaluator = Evaluator()
+    for flatten in (False, True):
+        saved = config.save(tmp_path / f"saved-{flatten}.toml", flatten=flatten)
+        reloaded = RenderConfig.load(saved)
+        bonds = evaluator.evaluate(atoms, reloaded).bonds
+        assert [(bond.pair, bond.shift) for bond in bonds] == [((1, 2), (0, -1, 0))]
+    atoms.pbc = False
+    assert not evaluator.evaluate(atoms, config).bonds
+    atoms.pbc[1] = True
+    config.bonding.append(
+        BondingConfig(between=("index 1", "index 2"), cutoff=0.4, periodic=False)
+    )
+    assert not evaluator.evaluate(atoms, config).bonds
+
+
+def test_periodic_bonds_include_each_self_image_once():
+    atoms = Atoms("H", cell=[0.5, 0, 0], pbc=[True, False, False])
+    scene = evaluate(
+        atoms,
+        bonding=[{"between": ["all", "all"], "cutoff": 1.1}],
+    )
+    assert [(bond.pair, bond.shift) for bond in scene.bonds] == [
+        ((1, 1), (1, 0, 0)),
+        ((1, 1), (2, 0, 0)),
+    ]
 
 
 @pytest.mark.parametrize("palette", ["jmol", "gaussview", "materials-studio"])

@@ -159,13 +159,23 @@ def _add_structure(plotter, scene, matrix):
         first, second = (index - 1 for index in bond.pair)
         start, end = scene.positions[[first, second]]
         axis = end - start
-        center = (start + end) / 2
+        periodic = any(bond.shift)
+        if periodic:
+            axis = (axis + np.asarray(bond.shift) @ scene.cell) / 2
         scale = (np.linalg.norm(axis), bond.width / 2, bond.width / 2)
         first_color, second_color = (
             (scene.atoms[first].color, scene.atoms[second].color)
             if bond.color == "atoms"
             else (bond.color, bond.color)
         )
+        if periodic:
+            offset = axis / 2
+            solid.append(
+                _Glyph(start + offset, scale, first_color, bond.material, axis)
+            )
+            solid.append(_Glyph(end - offset, scale, second_color, bond.material, axis))
+            continue
+        center = (start + end) / 2
         if first_color == second_color:
             solid.append(_Glyph(center, scale, first_color, bond.material, axis))
         else:

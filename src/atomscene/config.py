@@ -96,6 +96,7 @@ class BondingConfig(_Config):
     between: tuple[Selector, Selector]
     enabled: StrictBool = True
     calculate: StrictBool = True
+    periodic: StrictBool = True
     cutoff: Positive | None = None
     radius_factor: Positive | None = None
 
