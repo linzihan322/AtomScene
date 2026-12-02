@@ -1,0 +1,5 @@
+use = []
+
+[[atoms]]
+selector = "all"
+radius = "covalent"

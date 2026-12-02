@@ -1,0 +1,23 @@
+use = ["covalent-radii", "ball-and-stick", "jmol", "materials"]
+
+[[atoms]]
+selector = "all"
+material = "standard"
+
+[[bonding]]
+between = ["all", "all"]
+radius_factor = 1.15
+
+[[bonds]]
+between = ["all", "all"]
+material = "standard"
+
+[lighting.lights.key]
+direction = [0.60, -0.80, -1.00]
+color = "#ffffff"
+intensity = 0.95
+
+[lighting.lights.fill]
+direction = [-0.75, 0.25, -1.00]
+color = "#ffffff"
+intensity = 0.28

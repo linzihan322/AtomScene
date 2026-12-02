@@ -1,0 +1,316 @@
+import os
+import re
+import tomllib
+from importlib.resources import files
+from pathlib import Path
+from typing import Annotated, Literal
+
+import numpy as np
+import tomlkit
+from ase.data import atomic_numbers
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    PrivateAttr,
+    StrictBool,
+    StrictFloat,
+    StringConstraints,
+    model_validator,
+)
+
+Color = Annotated[
+    str, StringConstraints(pattern=r"^#[0-9a-fA-F]{6}$"), AfterValidator(str.lower)
+]
+Positive = Annotated[StrictFloat, Field(gt=0)]
+Unit = Annotated[StrictFloat, Field(ge=0, le=1)]
+Shininess = Annotated[StrictFloat, Field(ge=0, le=128)]
+_INDEX = re.compile(r"index(?: +[1-9][0-9]*)+")
+
+
+def _vector_input(value):
+    return value.tolist() if isinstance(value, np.ndarray) else value
+
+
+def _nonzero(vector):
+    if not any(vector):
+        raise ValueError("light direction must be nonzero")
+    return vector
+
+
+def _selector(value):
+    if value == "all" or value in atomic_numbers or _INDEX.fullmatch(value):
+        return value
+    raise ValueError("expected an element symbol, 'all', or 'index 1 2 ...'")
+
+
+Vector = Annotated[
+    tuple[StrictFloat, StrictFloat, StrictFloat], BeforeValidator(_vector_input)
+]
+Direction = Annotated[Vector, AfterValidator(_nonzero)]
+Selector = Annotated[str, AfterValidator(_selector)]
+
+
+class _Config(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid", allow_inf_nan=False, validate_assignment=True
+    )
+
+
+class Material(_Config):
+    """Resolved Phong coefficients and surface opacity."""
+
+    model_config = ConfigDict(frozen=True)
+
+    ambient: Unit
+    diffuse: Unit
+    specular: Unit
+    shininess: Shininess
+    opacity: Unit
+
+
+class MaterialConfig(_Config):
+    base: str | None = None
+    ambient: Unit | None = None
+    diffuse: Unit | None = None
+    specular: Unit | None = None
+    shininess: Shininess | None = None
+    opacity: Unit | None = None
+
+
+class AtomConfig(_Config):
+    selector: Selector
+    enabled: StrictBool = True
+    visible: StrictBool | None = None
+    color: Color | None = None
+    radius: Positive | Literal["covalent"] | None = None
+    display_radius: Positive | Literal["base", "bond"] | None = None
+    scale: Positive | None = None
+    material: str | MaterialConfig | None = None
+
+
+class BondingConfig(_Config):
+    between: tuple[Selector, Selector]
+    enabled: StrictBool = True
+    calculate: StrictBool = True
+    cutoff: Positive | None = None
+    radius_factor: Positive | None = None
+
+    @model_validator(mode="after")
+    def check_distance(self):
+        thresholds = sum(
+            value is not None for value in (self.cutoff, self.radius_factor)
+        )
+        if thresholds > 1 or (self.calculate and not thresholds):
+            raise ValueError(
+                "set exactly one of cutoff or radius_factor to calculate bonds"
+            )
+        return self
+
+
+class BondConfig(_Config):
+    between: tuple[Selector, Selector]
+    enabled: StrictBool = True
+    visible: StrictBool | None = None
+    color: Color | Literal["atoms"] | None = None
+    width: Positive | None = None
+    material: str | MaterialConfig | None = None
+
+
+class TransformConfig(_Config):
+    """Rotation in degrees about fixed X, Y, Z axes, then translation in Å."""
+
+    rotation: Vector = (0, 0, 0)
+    center: Vector | None = None
+    translation: Vector = (0, 0, 0)
+
+
+class CameraConfig(_Config):
+    """Camera looking along world −Z with +Y up."""
+
+    projection: Literal["orthographic", "perspective"] = "orthographic"
+    target: Vector | None = None
+    parallel_scale: Positive | None = None
+    zoom: Positive = 1
+
+
+class CellConfig(_Config):
+    visible: StrictBool = False
+    color: Color = "#555555"
+    line_width: Positive = 1.5
+
+
+class LightConfig(_Config):
+    """Directional light specified by its direction of travel in world coordinates."""
+
+    direction: Direction | None = None
+    intensity: Annotated[StrictFloat, Field(ge=0)] | None = None
+    color: Color | None = None
+    enabled: StrictBool = True
+    shadow: StrictBool = False
+
+
+class LightingConfig(_Config):
+    ambient_occlusion: StrictBool = False
+    lights: dict[str, LightConfig] = Field(default_factory=dict)
+
+
+class OutputConfig(_Config):
+    width: Annotated[int, Field(gt=0, strict=True)] = 1200
+    height: Annotated[int, Field(gt=0, strict=True)] = 900
+    background: Color = "#ffffff"
+    transparent: StrictBool = False
+    antialiasing: Literal["none", "fxaa", "ssaa"] = "fxaa"
+
+
+class RenderConfig(_Config):
+    """Scene declarations shared by Python and TOML."""
+
+    use: list[str]
+    atoms: list[AtomConfig] = Field(default_factory=list)
+    bonding: list[BondingConfig] = Field(default_factory=list)
+    bonds: list[BondConfig] = Field(default_factory=list)
+    materials: dict[str, MaterialConfig] = Field(default_factory=dict)
+    transform: TransformConfig = Field(default_factory=TransformConfig)
+    camera: CameraConfig = Field(default_factory=CameraConfig)
+    cell: CellConfig = Field(default_factory=CellConfig)
+    lighting: LightingConfig = Field(default_factory=LightingConfig)
+    output: OutputConfig = Field(default_factory=OutputConfig)
+
+    _source: Path | None = PrivateAttr(default=None)
+
+    @classmethod
+    def load(cls, source: str | Path) -> "RenderConfig":
+        source = Path(source).expanduser().resolve()
+        with source.open("rb") as stream:
+            config = cls.model_validate(tomllib.load(stream))
+        config._source = source
+        return config
+
+    def save(self, destination: str | Path, *, flatten: StrictBool = False) -> Path:
+        """Save declarations, or expand templates into a self-contained TOML file."""
+        destination = Path(destination).expanduser()
+        config = self.expanded() if flatten else self
+        data = config._declarations()
+        directory = self._source.parent if self._source else Path.cwd()
+        data["use"] = [
+            os.path.relpath(directory / ref, destination.resolve().parent)
+            if _external(ref) and not Path(ref).expanduser().is_absolute()
+            else ref
+            for ref in config.use
+        ]
+        ordered = {"use": data.pop("use")}
+        ordered.update((key, value) for key, value in data.items() if value)
+        destination.write_text(tomlkit.dumps(ordered), encoding="utf-8")
+        return destination
+
+    def _declarations(self) -> dict:
+        def fields(model):
+            return model.model_dump(mode="json", exclude_unset=True, exclude_none=True)
+
+        lighting = fields(self.lighting)
+        if self.lighting.lights:
+            lighting["lights"] = {
+                name: fields(light) for name, light in self.lighting.lights.items()
+            }
+        return {
+            "atoms": [fields(rule) for rule in self.atoms],
+            "bonding": [fields(rule) for rule in self.bonding],
+            "bonds": [fields(rule) for rule in self.bonds],
+            "materials": {
+                name: fields(material) for name, material in self.materials.items()
+            },
+            "transform": fields(self.transform),
+            "camera": fields(self.camera),
+            "cell": fields(self.cell),
+            "lighting": lighting,
+            "output": fields(self.output),
+        }
+
+    def expanded(self) -> "RenderConfig":
+        """Apply templates in order and validate the resulting material references."""
+        merged = {}
+        _expand(self, merged, [str(self._source)] if self._source else [])
+        config = RenderConfig.model_validate(merged | {"use": []})
+        materials = _resolve_materials(config.materials)
+        for rule in (*config.atoms, *config.bonds):
+            _material_fields(rule.material, materials)
+        return config
+
+
+def _external(reference: str) -> bool:
+    return Path(reference).suffix.lower() == ".toml" or "/" in reference
+
+
+def _expand(config: RenderConfig, merged: dict, chain: list[str]) -> None:
+    for ref in config.use:
+        if _external(ref):
+            directory = config._source.parent if config._source else Path.cwd()
+            source = (directory / Path(ref).expanduser()).resolve()
+            name = str(source)
+        else:
+            source = files("atomscene").joinpath("templates", f"{ref}.toml")
+            name = ref
+        if name in chain:
+            raise ValueError(f"template cycle: {' → '.join([*chain, name])}")
+        try:
+            template = (
+                RenderConfig.load(source)
+                if _external(ref)
+                else RenderConfig.model_validate(
+                    tomllib.loads(source.read_text(encoding="utf-8"))
+                )
+            )
+        except FileNotFoundError as exc:
+            raise ValueError(f"unknown template: {name}") from exc
+        _expand(template, merged, [*chain, name])
+
+    declarations = config._declarations()
+    for key in ("atoms", "bonding", "bonds"):
+        if key in declarations:
+            merged.setdefault(key, []).extend(declarations.pop(key))
+    _overlay(merged, declarations)
+
+
+def _overlay(target: dict, declarations: dict) -> None:
+    for key, value in declarations.items():
+        if isinstance(value, dict):
+            _overlay(target.setdefault(key, {}), value)
+        else:
+            target[key] = value
+
+
+def _material_fields(
+    value: str | MaterialConfig | None, materials: dict[str, dict]
+) -> dict:
+    if value is None:
+        return {}
+    name = value if isinstance(value, str) else value.base
+    if name is not None and name not in materials:
+        raise ValueError(f"unknown material: {name!r}")
+    inherited = materials[name] if name is not None else {}
+    if isinstance(value, str):
+        return inherited
+    return inherited | value.model_dump(exclude_none=True, exclude={"base"})
+
+
+def _resolve_materials(definitions: dict[str, MaterialConfig]) -> dict[str, dict]:
+    resolved: dict[str, dict] = {}
+
+    def resolve(name: str, chain: list[str]) -> None:
+        if name in resolved:
+            return
+        if name in chain:
+            raise ValueError(f"material cycle: {' → '.join([*chain, name])}")
+        if name not in definitions:
+            raise ValueError(f"unknown material: {name!r}")
+        definition = definitions[name]
+        if definition.base is not None:
+            resolve(definition.base, [*chain, name])
+        resolved[name] = _material_fields(definition, resolved)
+
+    for name in definitions:
+        resolve(name, [])
+    return resolved

@@ -1,0 +1,230 @@
+import numpy as np
+import pytest
+from ase import Atoms
+from PIL import Image
+from typer.testing import CliRunner
+
+from atomscene import RenderConfig, render
+from atomscene.cli import app
+
+
+def settings(**changes):
+    return RenderConfig(
+        use=["default"],
+        output={
+            "width": 180,
+            "height": 120,
+            "transparent": True,
+            "antialiasing": "none",
+        },
+        **changes,
+    )
+
+
+def pixels(atoms, config, tmp_path):
+    image = render(atoms, config=config, output=tmp_path / "scene.png")
+    with Image.open(image) as loaded:
+        return np.array(loaded)
+
+
+def test_translucent_atom_uses_straight_alpha_and_overlapping_atoms_blend(tmp_path):
+    config = settings(
+        atoms=[
+            {
+                "selector": "O",
+                "color": "#c04020",
+                "material": {"ambient": 1, "diffuse": 0, "specular": 0, "opacity": 0.5},
+            }
+        ],
+        bonding=[{"between": ["all", "all"], "calculate": False}],
+        camera={"parallel_scale": 1},
+    )
+    config.output.antialiasing = "fxaa"
+    single = pixels(Atoms("O"), config, tmp_path)
+    overlap = pixels(Atoms("O2", positions=[[0, 0, -1], [0, 0, 1]]), config, tmp_path)
+    assert single[0, 0, 3] == 0
+    assert single[60, 90, :3] == pytest.approx([192, 64, 32], abs=2)
+    assert single[60, 90, 3] == pytest.approx(128, abs=2)
+    assert overlap[60, 90, 3] == pytest.approx(192, abs=2)
+
+
+def test_split_bond_uses_endpoint_colors_with_uniform_opacity(tmp_path):
+    config = settings(
+        atoms=[
+            {"selector": "all", "visible": False},
+            {"selector": "O", "color": "#ff0000"},
+            {"selector": "H", "color": "#0000ff"},
+        ],
+        bonds=[
+            {
+                "between": ["all", "all"],
+                "width": 0.26,
+                "material": {"ambient": 1, "diffuse": 0, "specular": 0, "opacity": 0.5},
+            }
+        ],
+        camera={"parallel_scale": 0.7},
+    )
+    image = pixels(
+        Atoms("OH", positions=[[-0.45, 0, 0], [0.45, 0, 0]]), config, tmp_path
+    )
+    assert image[60, 72] == pytest.approx([255, 0, 0, 128], abs=2)
+    assert image[60, 108] == pytest.approx([0, 0, 255, 128], abs=2)
+
+
+@pytest.mark.parametrize("projection", ["orthographic", "perspective"])
+def test_camera_zoom_enlarges_render(projection, tmp_path):
+    config = settings(camera={"projection": projection})
+    atom = Atoms("O")
+    smaller = pixels(atom, config, tmp_path)
+    config.camera.zoom = 1.25
+    larger = pixels(atom, config, tmp_path)
+    assert np.count_nonzero(larger[..., 3]) > np.count_nonzero(smaller[..., 3]) * 1.3
+
+
+@pytest.mark.parametrize("primitive", ["sphere", "bond"])
+def test_phong_specular_and_shininess_change_highlights(primitive, tmp_path):
+    config = settings(
+        materials={
+            "probe": {
+                "ambient": 0,
+                "diffuse": 0,
+                "specular": 0,
+                "shininess": 12,
+                "opacity": 1,
+            }
+        },
+        atoms=[
+            {
+                "selector": "all",
+                "color": "#000000",
+                "material": "probe",
+                "visible": primitive == "sphere",
+            }
+        ],
+        bonds=[
+            {
+                "between": ["all", "all"],
+                "width": 0.3,
+                "color": "#000000",
+                "material": "probe",
+            }
+        ],
+        lighting={
+            "lights": {"key": {"direction": [0, 0, -1]}, "fill": {"enabled": False}}
+        },
+        camera={"parallel_scale": 0.9},
+    )
+    atoms = (
+        Atoms("O")
+        if primitive == "sphere"
+        else Atoms("OH", positions=[[-0.45, 0, 0], [0.45, 0, 0]])
+    )
+    dark = pixels(atoms, config, tmp_path)[..., 0]
+    config.materials["probe"].specular = 0.65
+    broad = pixels(atoms, config, tmp_path)[..., 0]
+    config.materials["probe"].shininess = 80
+    narrow = pixels(atoms, config, tmp_path)[..., 0]
+    assert broad.max() > dark.max() + 70
+    assert 0 < np.count_nonzero(narrow > 50) < np.count_nonzero(broad > 50)
+
+
+@pytest.mark.parametrize(
+    ("suffix", "image_format", "mode"),
+    [
+        (".PNG", "PNG", "RGBA"),
+        (".tiff", "TIFF", "RGBA"),
+        (".webp", "WEBP", "RGBA"),
+        (".jpeg", "JPEG", "RGB"),
+        (".bmp", "BMP", "RGB"),
+    ],
+)
+def test_output_format_from_extension(tmp_path, suffix, image_format, mode):
+    output = render(Atoms("O"), config=settings(), output=tmp_path / f"atom{suffix}")
+    with Image.open(output) as image:
+        assert (image.format, image.mode, image.size) == (
+            image_format,
+            mode,
+            (180, 120),
+        )
+
+
+def test_cli_writes_default_png_and_reports_invalid_extension(tmp_path):
+    structure = tmp_path / "water.xyz"
+    structure.write_text("3\nwater\nO 0 0 0\nH 0.76 0.58 0\nH -0.76 0.58 0\n")
+    config = settings().save(tmp_path / "view.toml")
+    runner = CliRunner()
+    result = runner.invoke(app, ["render", str(structure), "-c", str(config)])
+    assert result.exit_code == 0, result.output
+    with Image.open(structure.with_suffix(".png")) as image:
+        assert image.size == (180, 120)
+
+    invalid = tmp_path / "water.invalid"
+    result = runner.invoke(app, ["render", str(structure), "-o", str(invalid)])
+    assert result.exit_code == 1
+    assert "unsupported image extension" in result.output
+    assert not invalid.exists()
+
+
+def test_structure_rotation_moves_atoms_bonds_and_cell_together(tmp_path):
+    atoms = Atoms(
+        "OH",
+        positions=[[0.15, 0.16, 0], [1.05, 0.16, 0]],
+        cell=[1.5, 0.45, 0],
+    )
+    config = settings(
+        transform={"center": [0, 0, 0]},
+        camera={"target": [0, 0, 0], "parallel_scale": 1.8},
+        cell={"visible": True, "color": "#00ff00", "line_width": 2},
+        atoms=[
+            {"selector": "all", "display_radius": 0.14, "scale": 1, "color": "#ff0000"}
+        ],
+        bonds=[{"between": ["all", "all"], "color": "#ff0000"}],
+    )
+    horizontal = pixels(atoms, config, tmp_path)
+    config.transform.rotation = (0, 0, 90)
+    vertical = pixels(atoms, config, tmp_path)
+    for channel in (0, 1):
+        rows, columns = np.where(
+            (horizontal[..., channel] > 110) & (horizontal[..., 3] > 0)
+        )
+        assert np.ptp(columns) > np.ptp(rows) + 12
+        rows, columns = np.where(
+            (vertical[..., channel] > 110) & (vertical[..., 3] > 0)
+        )
+        assert np.ptp(rows) > np.ptp(columns) + 12
+
+
+def test_shadow_attenuates_only_the_selected_light(tmp_path):
+    atoms = Atoms("CO", positions=[(0, 0, 0), (-0.9, 0, 1)])
+    config = settings(
+        atoms=[
+            {"selector": "C", "display_radius": 0.8, "scale": 1, "color": "#ffffff"},
+            {"selector": "O", "display_radius": 0.45, "scale": 1, "color": "#ffffff"},
+        ],
+        bonding=[{"between": ["all", "all"], "calculate": False}],
+        camera={"target": [0, 0, 0], "parallel_scale": 2},
+        lighting={
+            "lights": {
+                "key": {"direction": [1, 0, -1], "intensity": 2, "color": "#ff0000"},
+                "fill": {"direction": [1, 0, -1], "intensity": 2, "color": "#00ff00"},
+            }
+        },
+    )
+    full = pixels(atoms, config, tmp_path).mean(axis=(0, 1))
+    config.lighting.lights["key"].shadow = True
+    shadowed = pixels(atoms, config, tmp_path).mean(axis=(0, 1))
+    red_loss, green_loss = (full - shadowed)[:2]
+    assert red_loss > 1
+    assert abs(green_loss) < red_loss / 4
+
+
+def test_cell_edges_follow_oblique_lattice_vectors(tmp_path):
+    atoms = Atoms("Si", cell=[[1.6, 0, 0], [-0.55, 0.8, 0], [0, 0, 0]])
+    config = settings(
+        camera={"target": [0, 0, 0], "parallel_scale": 1.8},
+        cell={"visible": True, "line_width": 2},
+        atoms=[{"selector": "all", "visible": False}],
+    )
+    image = pixels(atoms, config, tmp_path)
+    assert image[44:50, 78:85, 3].any()
+    assert not image[44:50, 87:93, 3].any()

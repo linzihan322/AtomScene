@@ -1,0 +1,19 @@
+use = []
+
+[materials.standard]
+ambient = 0.24
+diffuse = 0.76
+specular = 0.20
+shininess = 28
+opacity = 1.0
+
+[materials.matte]
+base = "standard"
+ambient = 0.30
+diffuse = 0.70
+specular = 0.0
+
+[materials.glossy]
+base = "standard"
+specular = 0.48
+shininess = 58

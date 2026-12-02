@@ -1,33 +1,63 @@
 # AtomScene
 
-AtomScene is a declarative, interactive, and programmable tool for atomic structure visualization and rendering, designed for scientific figure preparation, batch rendering, and reproducible visualization workflows.
+AtomScene renders atomic structures to publication figures from Python or the command line. Reuse a TOML configuration to apply the same drawing style across structures.
 
-By separating atomic structures from rendering configurations, AtomScene aims to bridge interactive visualization and automated rendering through reusable, human-readable TOML configurations.
+## Render a structure
 
-## Design Principles
+Run these commands from the project checkout.
 
-- **Structure-independent** — Separate atomic structures from rendering configurations, allowing the same rendering rules to be applied to different structures.
-- **Declarative** — Describe the desired visual appearance rather than the sequence of operations used to achieve it.
-- **GUI-assisted** — Interactively explore and refine visualization settings, and save them as reusable configurations.
-- **Python-first** — Provide core functionality through a Python API, with the GUI and CLI sharing the same underlying implementation.
-- **Batch-native** — Support automated rendering of multiple structures and viewpoints by design.
-- **AI-friendly** — Enable humans and AI agents to work with the same configuration language and rendering interfaces.
+```sh
+uv sync
+source .venv/bin/activate
+atomscene render examples/co-ni111/POSCAR -c examples/co-ni111.toml -o figure.png
+```
 
-## Planned Features
+ASE reads the structure. The CLI uses the last frame of a multi-frame file and writes a PNG next to the input by default. Choose PNG, JPEG, TIFF, WebP, or BMP with the output filename. PNG, TIFF, and lossless WebP support a transparent background.
 
-- Atomic structure input through ASE.
-- Declarative rendering configurations using TOML.
-- Composable and reusable rendering templates.
-- Flexible selector-based styling of atoms and bonds.
-- High-performance 3D visualization powered by VTK.
-- Interactive graphical interface for visualization and configuration editing.
-- Standalone off-screen rendering.
-- High-resolution image export with transparent backgrounds.
-- Batch rendering of multiple structures and viewpoints.
-- Visualization of periodic structures and trajectories.
+```python
+from ase.io import read
+from atomscene import RenderConfig, render
 
-## Development Status
+atoms = read("examples/co-ni111/POSCAR")
+config = RenderConfig.load("examples/co-ni111.toml")
+render(atoms, config=config, output="figure.png")
+config.save("figure.toml", flatten=True)
+```
 
-AtomScene is currently under active development and is not yet ready for general use.
+Both entry points use the `default` template when no configuration is supplied. On headless Linux, use a VTK build with EGL or OSMesa and the corresponding system libraries. [PyVista installation guide](https://docs.pyvista.org/getting-started/installation.html)
 
-The configuration format, Python API, and command-line interface are subject to change.
+## Style a scene
+
+```toml
+use = ["default"]
+
+[[atoms]]
+selector = "Ni"
+display_radius = 1.248043
+scale = 1.0
+color = "#9daab9"
+material = "matte"
+
+[[bonding]]
+between = ["all", "all"]
+calculate = false
+
+[transform]
+rotation = [-55, 0, 0]
+
+[output]
+width = 1600
+height = 1200
+transparent = true
+```
+
+- **Templates.** List built-in names or TOML paths in `use`. Paths are relative to the file that declares them. Append `gaussview` or `materials-studio` to replace the default Jmol colors. Append `ball`, `vdw`, or `licorice` to change the drawing style. Use `use = []` to declare all atom and bond styles yourself. Saving with `flatten=True` combines the templates in one TOML file.
+- **Atoms.** A selector accepts an element, `all`, or one-based input indices such as `index 1 3 5`. `radius` is the base radius in Å and may be set to `"covalent"` for the ASE value. The drawn radius is `display_radius` times `scale`; the default display radius is the base radius. Set `display_radius = "bond"` to match the widest attached bond or the general bond width for an isolated atom.
+- **Bonds.** The last matching `[[bonding]]` rule sets an absolute `cutoff` in Å, a `radius_factor` times the sum of the base radii, or `calculate = false` to exclude the pair. Distances use the coordinates in the input structure. `[[bonds]]` sets the drawing style. Use `color = "atoms"` to color each half from its endpoint; `width` is the cylinder diameter in Å.
+- **Overrides.** Later rules override the fields they set. Use `enabled = false` to skip a rule or `visible = false` to hide its matching geometry. Hidden atoms can still participate in bonds.
+- **Materials and lights.** Phong materials use `ambient`, `diffuse`, `specular`, and `opacity` from 0 to 1, and `shininess` from 0 to 128. Use `standard`, `matte`, or `glossy`, or define a new material in `[materials.name]`. Each `[lighting.lights.name]` defines a world-space ray `direction`, `color`, and `intensity`. Turn a light off with `enabled = false` or enable its shadows with `shadow = true`. Set `ambient_occlusion = true` in `[lighting]` to emphasize contact shading.
+- **View.** Rotation applies about world X, Y, and Z in degrees, then `translation` moves the structure in Å. The camera looks along −Z with +Y up. Use `projection = "perspective"` in `[camera]` to switch from the default orthographic view. Increase `zoom` to enlarge the subject. Set `target` and `parallel_scale` for fixed orthographic framing. Use `[cell]` with `visible = true` to show the cell.
+
+Set image dimensions in pixels with `width` and `height` in `[output]`. The `antialiasing` options are `fxaa`, `ssaa`, and `none`.
+
+The CO/Ni(111) example uses a 4 × 4 surface cell with one adsorbed CO and draws touching spheres. The [periodic table example](examples/periodic-table.toml) displays the element palette from H to Og.

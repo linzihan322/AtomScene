@@ -1,0 +1,12 @@
+use = []
+
+[[atoms]]
+selector = "all"
+display_radius = "base"
+scale = 0.55
+
+[[bonds]]
+between = ["all", "all"]
+width = 0.20
+color = "atoms"
+visible = true

@@ -1,0 +1,162 @@
+from pathlib import Path
+
+import numpy as np
+import pytest
+from ase import Atoms
+from ase.data import chemical_symbols
+from ase.io import read
+
+from atomscene import Evaluator, RenderConfig
+from atomscene.config import AtomConfig
+
+EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
+
+
+def evaluate(structure, use=None, **declarations):
+    config = RenderConfig(use=["default"] if use is None else use, **declarations)
+    return Evaluator().evaluate(structure, config)
+
+
+def test_partial_rules_validate_only_atoms_present():
+    atoms = read(EXAMPLES / "co-ni111" / "POSCAR")
+    config = RenderConfig(
+        use=["materials"],
+        atoms=[
+            {
+                "selector": element,
+                "radius": "covalent",
+                "color": "#778899",
+                "material": "standard",
+            }
+            for element in ("Ni", "C")
+        ],
+    )
+    config.atoms.append(AtomConfig(selector="O", color="#9d3434", visible=False))
+    evaluator = Evaluator()
+    without_oxygen = Atoms(
+        numbers=atoms.numbers[:-1],
+        positions=atoms.positions[:-1],
+    )
+    assert len(evaluator.evaluate(without_oxygen, config).atoms) == len(without_oxygen)
+    with pytest.raises(ValueError, match=rf"atom {len(atoms)} \(O\): missing radius"):
+        evaluator.evaluate(atoms, config)
+
+    config.atoms[-1].radius = 0.66
+    config.atoms[-1].material = "standard"
+    oxygen = evaluator.evaluate(atoms, config).atoms[-1]
+    assert (oxygen.radius, oxygen.color, oxygen.visible) == (0.66, "#9d3434", False)
+
+
+def test_disabled_declarations_and_undrawn_materials_are_validated():
+    with pytest.raises(ValueError, match="selector"):
+        RenderConfig(use=[], atoms=[{"selector": "index 0", "enabled": False}])
+    with pytest.raises(ValueError, match="unknown material"):
+        RenderConfig(
+            use=["default"],
+            atoms=[{"selector": "O", "enabled": False, "material": "missing"}],
+        ).expanded()
+    with pytest.raises(ValueError, match="atom 1 .*incomplete material"):
+        evaluate(
+            Atoms("O"),
+            use=[],
+            atoms=[
+                {
+                    "selector": "O",
+                    "radius": 1,
+                    "color": "#ff0000",
+                    "visible": False,
+                    "material": {"opacity": 0},
+                }
+            ],
+        )
+
+
+def test_nested_templates_can_move_or_flatten(tmp_path):
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / "color.toml").write_text(
+        'use = []\n[[atoms]]\nselector = "O"\ncolor = "#115599"\n'
+    )
+    (source / "view.toml").write_text(
+        'use = ["default", "color.toml"]\n[camera]\nzoom = 1.5\n'
+        '[materials.figure]\nbase = "matte"\nspecular = 0.15\n'
+    )
+    local = source / "figure.toml"
+    local.write_text(
+        'use = ["view.toml"]\n[[atoms]]\nselector = "O"\n'
+        'material = { base = "figure", opacity = 0.4 }\n'
+        '[[atoms]]\nselector = "O"\ncolor = "#ff0000"\nenabled = false\n'
+    )
+    config = RenderConfig.load(local)
+    config.camera.zoom = 1
+    config.output.width = 480
+    config.transform.center = np.array([0, 1, 2])
+    atoms = Atoms("O")
+    expected = Evaluator().evaluate(atoms, config)
+    assert expected.atoms[0].color == "#115599"
+    assert expected.atoms[0].material.opacity == 0.4
+    assert expected.atoms[0].material.specular == 0.15
+    assert expected.camera.zoom == 1
+    assert expected.output.width == 480
+    assert expected.transform.center == (0, 1, 2)
+    for flatten in (False, True):
+        target = config.save(tmp_path / f"{flatten}.toml", flatten=flatten)
+        saved = RenderConfig.load(target)
+        assert not saved.atoms[-1].enabled
+        assert saved.use == ([] if flatten else ["source/view.toml"])
+        actual = Evaluator().evaluate(atoms, saved)
+        assert actual.atoms == expected.atoms
+        assert actual.camera == expected.camera
+        assert actual.output == expected.output
+
+
+def test_template_and_material_cycles_report_the_chain(tmp_path):
+    first = tmp_path / "first.toml"
+    first.write_text('use = ["second.toml"]\n')
+    (tmp_path / "second.toml").write_text('use = ["first.toml"]\n')
+    with pytest.raises(ValueError, match="first.toml.*second.toml.*first.toml"):
+        RenderConfig.load(first).expanded()
+    with pytest.raises(ValueError, match="a → b → a"):
+        RenderConfig(
+            use=[], materials={"a": {"base": "b"}, "b": {"base": "a"}}
+        ).expanded()
+
+
+def test_bonding_order_distances_and_display_radius():
+    atoms = Atoms(
+        "OHHH",
+        positions=[[0, 0, 0], [0, 0, 0.9], [0, 1.1, 0], [0, 0, 4.7]],
+        cell=[8, 8, 5],
+        pbc=True,
+    )
+    scene = evaluate(
+        atoms,
+        use=["default", "licorice"],
+        bonding=[
+            {"between": ["H", "O"], "cutoff": 1.1},
+            {"between": ["index 2", "O"], "calculate": False},
+        ],
+        bonds=[{"between": ["index 3", "O"], "width": 0.4, "visible": False}],
+        atoms=[{"selector": "index 3", "scale": 0.5}],
+    )
+    assert [(bond.pair, bond.width, bond.visible) for bond in scene.bonds] == [
+        ((1, 3), 0.4, False)
+    ]
+    assert [atom.draw_radius for atom in scene.atoms] == pytest.approx(
+        [0.2, 0.12, 0.2, 0.12]
+    )
+
+
+@pytest.mark.parametrize("palette", ["jmol", "gaussview", "materials-studio"])
+def test_element_palettes_cover_the_periodic_table(palette):
+    atoms = Atoms(chemical_symbols[1:])
+    scene = evaluate(atoms, use=["default", palette])
+    assert len(scene.atoms) == 118
+    if palette != "jmol":
+        reference = evaluate(atoms)
+        assert [atom.radius for atom in scene.atoms] == [
+            atom.radius for atom in reference.atoms
+        ]
+        assert [atom.color for atom in scene.atoms] != [
+            atom.color for atom in reference.atoms
+        ]

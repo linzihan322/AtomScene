@@ -1,0 +1,33 @@
+use = ["default"]
+
+[[atoms]]
+selector = "Ni"
+display_radius = 1.248043
+scale = 1.0
+color = "#9daab9"
+
+[[atoms]]
+selector = "C"
+display_radius = 0.510007
+scale = 1.0
+color = "#434852"
+
+[[atoms]]
+selector = "O"
+display_radius = 0.640026
+scale = 1.0
+
+[[bonding]]
+between = ["all", "all"]
+calculate = false
+
+[transform]
+rotation = [-55, 0, 0]
+
+[camera]
+zoom = 1.25
+
+[output]
+width = 1100
+height = 900
+antialiasing = "ssaa"

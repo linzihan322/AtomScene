@@ -46,6 +46,11 @@ jobs:
       - name: Install Python
         run: uv python install
 
+      - name: Install off-screen VTK libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libegl1 libgl1 libgl1-mesa-dri libopengl0 libxrender1
+
       - name: Install project
         run: uv sync --locked --dev
 
@@ -56,6 +61,8 @@ jobs:
         run: uv run --no-sync ruff format --check .
 
       - name: Test
+        env:
+          VTK_DEFAULT_OPENGL_WINDOW: vtkEGLRenderWindow
         run: uv run --no-sync pytest
 
       - name: Build

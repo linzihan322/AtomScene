@@ -1,0 +1,16 @@
+use = ["default", "materials-studio"]
+
+[[bonds]]
+between = ["all", "all"]
+visible = false
+
+[camera]
+projection = "orthographic"
+target = [34, 7, 0]
+parallel_scale = 20.5
+
+[output]
+width = 1800
+height = 1000
+background = "#ffffff"
+antialiasing = "ssaa"
