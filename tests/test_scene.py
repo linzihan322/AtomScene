@@ -24,11 +24,11 @@ def test_partial_rules_validate_only_atoms_present():
         atoms=[
             {
                 "selector": element,
-                "radius": "covalent",
+                "radius": radius,
                 "color": "#778899",
                 "material": "standard",
             }
-            for element in ("Ni", "C")
+            for element, radius in (("Ni", 1.24), ("C", 0.76))
         ],
     )
     config.atoms.append(AtomConfig(selector="O", color="#9d3434", visible=False))
@@ -116,6 +116,13 @@ def test_builtin_templates_lists_usable_names():
     assert names == tuple(sorted(set(names)))
     for name in names:
         RenderConfig(use=[name]).expanded()
+
+
+def test_base_radii_use_numeric_declarations():
+    scene = evaluate(Atoms("CO"), atoms=[{"selector": "O", "radius": 0.7}])
+    assert [atom.radius for atom in scene.atoms] == [0.76, 0.7]
+    with pytest.raises(ValueError, match="radius"):
+        AtomConfig(selector="C", radius="covalent")
 
 
 def test_template_and_material_cycles_report_the_chain(tmp_path):

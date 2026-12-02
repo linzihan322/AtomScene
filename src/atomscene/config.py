@@ -86,7 +86,7 @@ class AtomConfig(_Config):
     enabled: StrictBool = True
     visible: StrictBool | None = None
     color: Color | None = None
-    radius: Positive | Literal["covalent"] | None = None
+    radius: Positive | None = None
     display_radius: Positive | Literal["base", "bond"] | None = None
     scale: Positive | None = None
     material: str | MaterialConfig | None = None

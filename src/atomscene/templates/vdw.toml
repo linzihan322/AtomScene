@@ -1,5 +1,6 @@
-# Radii in Å from ASE (Alvarez where available) and free-atom estimates.
-# Sources: 10.1039/C3DT50599E, 10.1021/acs.jctc.4c00784, 10.1103/7nqz-3ddv.
+# Van der Waals display radii in Å, primarily from Alvarez (10.1039/C3DT50599E).
+# Pm and Fm–Og use free-atom estimates (10.1021/acs.jctc.4c00784).
+# The Lv estimate also uses polarizability data (10.1103/7nqz-3ddv).
 use = []
 
 atoms = [

@@ -1,4 +1,5 @@
-# Materials Studio 2024 element colors. Sg–Og extend the palette.
+# Materials Studio element colors.
+# AtomScene extends the palette for Sg–Og.
 use = []
 
 atoms = [

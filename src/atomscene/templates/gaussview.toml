@@ -1,4 +1,5 @@
-# Estimated from GaussView 6.0.16. Cn–Og extend the palette.
+# GaussView element colors.
+# AtomScene extends the palette for Cn–Og.
 use = []
 
 atoms = [

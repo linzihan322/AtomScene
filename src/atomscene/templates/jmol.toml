@@ -1,4 +1,5 @@
-# Jmol element colors. Ds–Og extend the palette.
+# Jmol element colors.
+# AtomScene extends the palette for Ds–Og.
 use = []
 
 atoms = [

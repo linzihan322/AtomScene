@@ -2,7 +2,6 @@ from dataclasses import dataclass
 
 import numpy as np
 from ase import Atoms
-from ase.data import covalent_radii
 from ase.neighborlist import primitive_neighbor_list
 from pydantic import ValidationError
 
@@ -88,8 +87,6 @@ class Evaluator:
             zip(atom_styles, elements, strict=True)
         ):
             _require(style, ("radius", "color"), f"atom {index + 1} ({element})")
-            if style["radius"] == "covalent":
-                style["radius"] = float(covalent_radii[atoms.numbers[index]])
 
         positions = atoms.get_positions()
         if not np.isfinite(positions).all() or not np.isfinite(atoms.cell.array).all():

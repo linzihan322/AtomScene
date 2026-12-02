@@ -2,6 +2,15 @@
 
 AtomScene renders atomic structures to publication figures from Python or the command line. Reuse a TOML configuration to apply the same drawing style across structures.
 
+## Design Principles
+
+- **Structure-independent** — Keep atomic geometry separate from rendering settings so a structure can be rendered in different styles without editing its coordinates.
+- **Declarative** — Describe the intended appearance with rules for atoms, bonds, lighting, and framing.
+- **GUI-assisted** — Design the GUI around interactive preview and editing, with styles saved to the same TOML format used for scripted rendering.
+- **Python-first** — Put rendering in a shared Python API that the CLI and future interfaces can call.
+- **Batch-native** — Make the rendering path reusable across structures and viewpoints in automated workflows.
+- **AI-friendly** — Give people and AI agents the same documented configuration format and rendering interfaces.
+
 ## Render a structure
 
 Run these commands from the project checkout.
@@ -12,7 +21,7 @@ source .venv/bin/activate
 atomscene render examples/co-ni111/POSCAR -c examples/co-ni111.toml -o figure.png
 ```
 
-ASE reads the structure. The CLI uses the last frame of a multi-frame file and writes a PNG next to the input by default. Choose PNG, JPEG, TIFF, WebP, or BMP with the output filename. PNG, TIFF, and lossless WebP support a transparent background. JPEG uses quality 95 and full chroma resolution.
+The CLI uses the last frame of a multi-frame file and writes a PNG next to the input by default. Choose PNG, JPEG, TIFF, WebP, or BMP with the output filename. PNG, TIFF, and lossless WebP support a transparent background. JPEG uses quality 95 and full chroma resolution.
 
 ```python
 from ase.io import read
@@ -52,7 +61,7 @@ transparent = true
 ```
 
 - **Templates.** List built-in names or TOML paths in `use`. Python can list the packaged names with `RenderConfig.builtin_templates()`. Paths are relative to the file that declares them. Append `gaussview` or `materials-studio` to replace the default Jmol colors. Append `ball`, `vdw`, or `licorice` to change the drawing style. Use `use = []` to declare all atom and bond styles yourself. Saving with `flatten=True` combines the templates in one TOML file.
-- **Atoms.** A selector accepts an element, `all`, or one-based input indices such as `index 1 3 5`. `radius` is the base radius in Å and may be set to `"covalent"` for the ASE value. The drawn radius is `display_radius` times `scale`; the default display radius is the base radius. Set `display_radius = "bond"` to match the widest attached bond or the general bond width for an isolated atom.
+- **Atoms.** A selector accepts an element, `all`, or one-based input indices such as `index 1 3 5`. Set `radius` to a positive base radius in Å. The `default` template includes the built-in `covalent-radii` table. The drawn radius is `display_radius` times `scale`, with the base radius used when `display_radius` is omitted. Set `display_radius = "bond"` to match the widest attached bond or the general bond width for an isolated atom.
 - **Bonds.** The last matching `[[bonding]]` rule sets an absolute `cutoff` in Å, a `radius_factor` times the sum of the base radii, or `calculate = false` to exclude the pair. Distances use the coordinates in the input structure. `[[bonds]]` sets the drawing style. Use `color = "atoms"` to color each half from its endpoint; `width` is the cylinder diameter in Å.
 - **Overrides.** Later rules override the fields they set. Use `enabled = false` to skip a rule or `visible = false` to hide its matching geometry. Hidden atoms can still participate in bonds.
 - **Materials and lights.** Phong materials use `ambient`, `diffuse`, `specular`, and `opacity` from 0 to 1, and `shininess` from 0 to 128. Use `standard`, `matte`, or `glossy`, or define a new material in `[materials.name]`. Each `[lighting.lights.name]` defines a world-space ray `direction`, `color`, and `intensity`. Turn a light off with `enabled = false` or enable its shadows with `shadow = true`. Set `ambient_occlusion = true` in `[lighting]` to emphasize contact shading.
