@@ -149,12 +149,11 @@ def _structure_matrix(scene):
         )
     x, y, z = settings.rotation
     return (
-        pv.Transform()
-        .translate(-np.asarray(center))
+        pv.Transform(point=center)
         .rotate_x(x)
         .rotate_y(y)
         .rotate_z(z)
-        .translate(np.asarray(center) + settings.translation)
+        .translate(settings.translation)
         .matrix
     )
 
