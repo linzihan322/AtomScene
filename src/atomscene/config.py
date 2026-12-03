@@ -324,12 +324,16 @@ class RenderConfig(_Config):
         config = self.expanded() if flatten else self
         data = config._declarations()
         directory = self._source.parent if self._source else Path.cwd()
-        data["use"] = [
-            os.path.relpath(directory / ref, destination.resolve().parent)
-            if _external(ref) and not Path(ref).expanduser().is_absolute()
-            else ref
-            for ref in config.use
-        ]
+        data["use"] = []
+        for ref in config.use:
+            if (
+                ref not in _BUILTIN_TEMPLATES
+                and not Path(ref).expanduser().is_absolute()
+            ):
+                ref = os.path.relpath(directory / ref, destination.resolve().parent)
+                if ref in _BUILTIN_TEMPLATES:
+                    ref = f"./{ref}"
+            data["use"].append(ref)
         ordered = {"use": data.pop("use")}
         ordered.update((key, value) for key, value in data.items() if value)
         destination.write_text(tomlkit.dumps(ordered), encoding="utf-8")
@@ -373,30 +377,25 @@ class RenderConfig(_Config):
         return config
 
 
-def _external(reference: str) -> bool:
-    return Path(reference).suffix.lower() == ".toml" or "/" in reference
-
-
 def _expand(config: RenderConfig, merged: dict, chain: list[str]) -> None:
     for ref in config.use:
-        if _external(ref):
+        builtin = ref in _BUILTIN_TEMPLATES
+        if builtin:
+            source = _TEMPLATES.joinpath(f"{ref}.toml")
+            name = ref
+        else:
             directory = config._source.parent if config._source else Path.cwd()
             source = (directory / Path(ref).expanduser()).resolve()
             name = str(source)
-        else:
-            if ref not in _BUILTIN_TEMPLATES:
-                raise ValueError(f"unknown template: {ref}")
-            source = _TEMPLATES.joinpath(f"{ref}.toml")
-            name = ref
         if name in chain:
             raise ValueError(f"template cycle: {' → '.join([*chain, name])}")
         try:
             template = (
-                RenderConfig.load(source)
-                if _external(ref)
-                else RenderConfig.model_validate(
+                RenderConfig.model_validate(
                     tomllib.loads(source.read_text(encoding="utf-8"))
                 )
+                if builtin
+                else RenderConfig.load(source)
             )
         except FileNotFoundError as exc:
             raise ValueError(f"unknown template: {name}") from exc

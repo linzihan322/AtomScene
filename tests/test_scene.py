@@ -92,13 +92,13 @@ def test_nested_templates_can_move_or_flatten(tmp_path):
     (source / "color.toml").write_text(
         'use = []\n[[atoms]]\nselector = "O"\ncolor = "#115599"\n'
     )
-    (source / "view.toml").write_text(
+    (source / "view").write_text(
         'use = ["default", "color.toml"]\n[camera]\nzoom = 1.5\n'
         '[materials.figure]\nbase = "matte"\nspecular = 0.15\n'
     )
     local = source / "figure.toml"
     local.write_text(
-        'use = ["view.toml"]\n[[atoms]]\nselector = "O"\n'
+        'use = ["view"]\n[[atoms]]\nselector = "O"\n'
         'material = { base = "figure", opacity = 0.4 }\n'
         '[[atoms]]\nselector = "O"\ncolor = "#ff0000"\nenabled = false\n'
     )
@@ -118,7 +118,7 @@ def test_nested_templates_can_move_or_flatten(tmp_path):
         target = config.save(tmp_path / f"{flatten}.toml", flatten=flatten)
         saved = RenderConfig.load(target)
         assert not saved.atoms[-1].enabled
-        assert saved.use == ([] if flatten else ["source/view.toml"])
+        assert saved.use == ([] if flatten else ["source/view"])
         actual = Evaluator().evaluate(atoms, saved)
         assert actual.atoms == expected.atoms
         assert actual.camera == expected.camera
