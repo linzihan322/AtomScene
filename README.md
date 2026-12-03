@@ -1,10 +1,10 @@
 # AtomScene
 
-AtomScene renders atomic structures to publication figures from Python or the command line. Reuse a TOML configuration to apply the same drawing style across structures.
+AtomScene is a declarative, interactive, and programmable tool for atomic structure visualization and rendering, designed for scientific figure preparation, batch rendering, and reproducible visualization workflows.
 
 ## Design Principles
 
-- **Structure-independent** — Keep atomic geometry separate from rendering settings so a structure can be rendered in different styles without editing its coordinates.
+- **Structure-independent** — Keep rendering configurations separate from structure data so the same rules can be applied to multiple structures.
 - **Declarative** — Describe the intended appearance with rules for atoms, bonds, lighting, and framing.
 - **GUI-assisted** — Design the GUI around interactive preview and editing, with styles saved to the same TOML format used for scripted rendering.
 - **Python-first** — Put rendering in a shared Python API that the CLI and future interfaces can call.

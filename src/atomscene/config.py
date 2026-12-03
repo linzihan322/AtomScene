@@ -1,3 +1,5 @@
+"""Rendering declarations, template loading, and TOML serialization."""
+
 import os
 import re
 import tomllib
@@ -83,6 +85,8 @@ class Material(_Config):
 
 
 class MaterialConfig(_Config):
+    """Partial Phong settings with optional inheritance from a named material."""
+
     base: str | None = None
     ambient: Unit | None = None
     diffuse: Unit | None = None
@@ -92,6 +96,20 @@ class MaterialConfig(_Config):
 
 
 class AtomConfig(_Config):
+    """Appearance overrides for atoms matched by a selector.
+
+    Attributes:
+        selector: Element symbol, `all`, or `index` followed by one-based indices.
+        enabled: Whether to apply this rule.
+        visible: Whether to draw the matching spheres.
+        color: Hex RGB color for the spheres.
+        covalent_radius: Radius in Å used to determine bonds.
+        vdw_radius: Van der Waals radius in Å.
+        display_radius: Radius source. In `bond` mode, match the bond diameter.
+        scale: Sphere radius multiplier for `covalent` and `vdw` modes.
+        material: Named material or inline Phong overrides.
+    """
+
     selector: Selector
     enabled: StrictBool = True
     visible: StrictBool | None = None
@@ -104,6 +122,18 @@ class AtomConfig(_Config):
 
 
 class BondingConfig(_Config):
+    """Distance rule for an unordered pair of atom selectors.
+
+    Attributes:
+        between: Atom selectors for the two endpoints.
+        enabled: Whether this rule participates in matching.
+        calculate: Set to false to exclude matching pairs. If true, specify
+            exactly one of `cutoff` and `radius_factor`.
+        periodic: Whether to consider images along the structure's periodic axes.
+        cutoff: Maximum bond length in Å.
+        radius_factor: Multiplier for the sum of the two covalent radii.
+    """
+
     between: tuple[Selector, Selector]
     enabled: StrictBool = True
     calculate: StrictBool = True
@@ -113,6 +143,7 @@ class BondingConfig(_Config):
 
     @model_validator(mode="after")
     def check_distance(self):
+        """Require one distance threshold for rules that calculate bonds."""
         thresholds = sum(
             value is not None for value in (self.cutoff, self.radius_factor)
         )
@@ -124,6 +155,17 @@ class BondingConfig(_Config):
 
 
 class BondConfig(_Config):
+    """Appearance overrides for bonds matched by their endpoints.
+
+    Attributes:
+        between: Unordered pair of selectors for the bond endpoints.
+        enabled: Whether to apply this rule.
+        visible: Whether to draw matching bonds.
+        color: Hex RGB color, or `atoms` to use each endpoint's color on its half.
+        width: Cylinder diameter in Å.
+        material: Named material or inline Phong overrides.
+    """
+
     between: tuple[Selector, Selector]
     enabled: StrictBool = True
     visible: StrictBool | None = None
@@ -133,7 +175,14 @@ class BondConfig(_Config):
 
 
 class TransformConfig(_Config):
-    """Rotation in degrees about fixed X, Y, Z axes, then translation in Å."""
+    """Rigid transform applied before framing the structure.
+
+    Attributes:
+        rotation: Angles in degrees about fixed X, Y, and Z axes, in that order.
+        center: Rotation center in Å. Omit it to use the mean atom position
+            or the cell center for an empty structure.
+        translation: Displacement in Å applied after rotation.
+    """
 
     rotation: Vector = (0, 0, 0)
     center: Vector | None = None
@@ -150,6 +199,18 @@ class CameraConfig(_Config):
 
 
 class CellConfig(_Config):
+    """Drawing settings for the unit cell edges.
+
+    Attributes:
+        visible: Whether to draw the edges.
+        color: Hex RGB color for the edges.
+        line_width: Stroke width in pixels.
+        line_style: Stroke pattern.
+        pattern_length: Length of one pattern repeat in Å. Defaults to one
+            twelfth of the longest edge.
+        opacity: Edge opacity from 0 to 1.
+    """
+
     visible: StrictBool = False
     color: Color = "#555555"
     line_width: Positive = 1.5
@@ -159,7 +220,15 @@ class CellConfig(_Config):
 
 
 class LightConfig(_Config):
-    """Directional light specified by its direction of travel in world coordinates."""
+    """Settings for one directional light.
+
+    Attributes:
+        direction: Direction the light rays travel in world coordinates.
+        intensity: Nonnegative light intensity.
+        color: Hex RGB light color.
+        enabled: Whether the light illuminates the scene.
+        shadow: Whether objects can block light and cast shadows.
+    """
 
     direction: Direction | None = None
     intensity: Annotated[StrictFloat, Field(ge=0)] | None = None
@@ -169,11 +238,23 @@ class LightConfig(_Config):
 
 
 class LightingConfig(_Config):
+    """Named directional lights and scene-wide ambient occlusion."""
+
     ambient_occlusion: StrictBool = False
     lights: dict[str, LightConfig] = Field(default_factory=dict)
 
 
 class OutputConfig(_Config):
+    """Settings for the exported image.
+
+    Attributes:
+        width: Image width in pixels.
+        height: Image height in pixels.
+        background: Hex RGB color for an opaque background.
+        transparent: Use a transparent background in PNG, TIFF, and WebP.
+        antialiasing: Edge smoothing method.
+    """
+
     width: Annotated[int, Field(gt=0, strict=True)] = 1200
     height: Annotated[int, Field(gt=0, strict=True)] = 900
     background: Color = "#ffffff"
@@ -204,6 +285,14 @@ class RenderConfig(_Config):
 
     @classmethod
     def load(cls, source: str | Path) -> "RenderConfig":
+        """Load rendering declarations from TOML.
+
+        Args:
+            source: TOML path. Relative template paths resolve beside this file.
+
+        Returns:
+            The configuration with its template references intact.
+        """
         source = Path(source).expanduser().resolve()
         with source.open("rb") as stream:
             config = cls.model_validate(tomllib.load(stream))
@@ -211,7 +300,15 @@ class RenderConfig(_Config):
         return config
 
     def save(self, destination: str | Path, *, flatten: StrictBool = False) -> Path:
-        """Save declarations, or expand templates into a self-contained TOML file."""
+        """Save the rendering configuration to TOML.
+
+        Args:
+            destination: Output TOML path.
+            flatten: Merge template declarations into the saved configuration.
+
+        Returns:
+            Path to the saved TOML file.
+        """
         destination = Path(destination).expanduser()
         config = self.expanded() if flatten else self
         data = config._declarations()
@@ -251,7 +348,7 @@ class RenderConfig(_Config):
         }
 
     def expanded(self) -> "RenderConfig":
-        """Apply templates in order and validate the resulting material references."""
+        """Return the merged configuration after validating material references."""
         merged = {}
         _expand(self, merged, [str(self._source)] if self._source else [])
         config = RenderConfig.model_validate(merged | {"use": []})

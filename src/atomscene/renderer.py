@@ -1,3 +1,5 @@
+"""Off-screen image rendering with VTK."""
+
 from collections import defaultdict
 from dataclasses import dataclass
 from itertools import product
@@ -32,8 +34,21 @@ _CELL_PATTERNS = {
 
 
 class Renderer:
+    """Off-screen renderer for evaluated scenes."""
+
     def render(self, scene: Scene, output: str | Path) -> Path:
-        """Write a scene to a PNG, JPEG, TIFF, WebP, or BMP image."""
+        """Draw and save a scene.
+
+        Args:
+            scene: Evaluated geometry and rendering settings.
+            output: Image path whose extension selects the output format.
+
+        Returns:
+            Path to the saved image.
+
+        Raises:
+            ValueError: The image extension is unsupported.
+        """
         output = Path(output).expanduser()
         image_format = _FORMATS.get(output.suffix.lower())
         if image_format is None:

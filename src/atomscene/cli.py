@@ -1,3 +1,5 @@
+"""Command-line rendering of structure files."""
+
 from pathlib import Path
 from typing import Annotated
 

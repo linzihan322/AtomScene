@@ -1,3 +1,5 @@
+"""Evaluate rendering rules in the input structure's coordinate system."""
+
 from dataclasses import dataclass
 
 import numpy as np
@@ -20,6 +22,8 @@ from .config import (
 
 @dataclass(slots=True)
 class AtomStyle:
+    """Resolved appearance of an atom, with all radii in Å."""
+
     element: str
     covalent_radius: float
     draw_radius: float
@@ -31,9 +35,16 @@ class AtomStyle:
 
 @dataclass(slots=True)
 class BondStyle:
-    """A bond with one-based atom indices and a diameter in Å.
+    """Resolved appearance of a bond.
 
-    Shift the second atom by `shift @ cell` to locate its periodic image.
+    Attributes:
+        pair: One-based indices into the input structure.
+        width: Cylinder diameter in Å.
+        color: Hex RGB color, or `atoms` to use each endpoint's color on its half.
+        visible: Whether to draw the bond.
+        material: Resolved Phong material.
+        shift: Integer cell offset. Add `shift @ cell` to the second atom's
+            position to locate its periodic image.
     """
 
     pair: tuple[int, int]
@@ -46,7 +57,7 @@ class BondStyle:
 
 @dataclass(slots=True)
 class Scene:
-    """Evaluated styles and geometry in the input structure's Cartesian coordinates."""
+    """Evaluated styles and geometry in input Cartesian coordinates (Å)."""
 
     positions: np.ndarray
     cell: np.ndarray
@@ -60,8 +71,21 @@ class Scene:
 
 
 class Evaluator:
+    """Build scenes from structures and rendering configurations."""
+
     def evaluate(self, atoms: Atoms, config: RenderConfig) -> Scene:
-        """Apply the last matching bonding rule and the ordered appearance rules."""
+        """Resolve bonding and appearance for a structure.
+
+        Args:
+            atoms: Structure with positions, cell, and periodic axes.
+            config: Rendering declarations and template references.
+
+        Returns:
+            The evaluated scene, including hidden atoms and bonds.
+
+        Raises:
+            ValueError: The geometry or resolved configuration is invalid.
+        """
         config = config.expanded()
         materials = _resolve_materials(config.materials)
         for name, light in config.lighting.lights.items():
