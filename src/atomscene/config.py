@@ -105,7 +105,9 @@ class AtomConfig(_Config):
         color: Hex RGB color for the spheres.
         covalent_radius: Radius in Å used to determine bonds.
         vdw_radius: Van der Waals radius in Å.
-        display_radius: Radius source. In `bond` mode, match the bond diameter.
+        display_radius: Radius source. In `bond` mode, the sphere diameter equals
+            the widest attached bond's diameter, or the general bond width for
+            an isolated atom.
         scale: Sphere radius multiplier for `covalent` and `vdw` modes.
         material: Named material or inline Phong overrides.
     """
@@ -123,6 +125,8 @@ class AtomConfig(_Config):
 
 class BondingConfig(_Config):
     """Distance rule for an unordered pair of atom selectors.
+
+    The last enabled matching rule determines whether and how a pair bonds.
 
     Attributes:
         between: Atom selectors for the two endpoints.
@@ -190,7 +194,14 @@ class TransformConfig(_Config):
 
 
 class CameraConfig(_Config):
-    """Camera looking along world −Z with +Y up."""
+    """Camera looking along world −Z with +Y up.
+
+    Attributes:
+        projection: Projection mode. Defaults to orthographic.
+        target: World-space focal point in Å. Defaults to automatic framing.
+        parallel_scale: Half the orthographic viewport height in Å before zoom.
+        zoom: Zoom factor applied after framing.
+    """
 
     projection: Literal["orthographic", "perspective"] = "orthographic"
     target: Vector | None = None
@@ -285,13 +296,13 @@ class RenderConfig(_Config):
 
     @classmethod
     def load(cls, source: str | Path) -> "RenderConfig":
-        """Load rendering declarations from TOML.
+        """Load and validate TOML declarations before template expansion.
 
         Args:
             source: TOML path. Relative template paths resolve beside this file.
 
         Returns:
-            The configuration with its template references intact.
+            The declared configuration. Use `expanded()` to resolve templates.
         """
         source = Path(source).expanduser().resolve()
         with source.open("rb") as stream:
@@ -348,7 +359,11 @@ class RenderConfig(_Config):
         }
 
     def expanded(self) -> "RenderConfig":
-        """Return the merged configuration after validating material references."""
+        """Return a new configuration with templates applied in order.
+
+        Validate material references against the merged definitions.
+        The result has an empty `use` list.
+        """
         merged = {}
         _expand(self, merged, [str(self._source)] if self._source else [])
         config = RenderConfig.model_validate(merged | {"use": []})
