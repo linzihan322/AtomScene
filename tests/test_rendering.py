@@ -257,3 +257,33 @@ def test_cell_edges_follow_oblique_lattice_vectors(tmp_path):
     image = pixels(atoms, config, tmp_path)
     assert image[44:50, 78:85, 3].any()
     assert not image[44:50, 87:93, 3].any()
+
+
+def test_cell_line_style_controls_strokes_color_width_and_alpha(tmp_path):
+    atoms = Atoms("Si", cell=[3.6, 0, 0])
+    config = settings(
+        atoms=[{"selector": "all", "visible": False}],
+        cell={
+            "visible": True,
+            "color": "#3366cc",
+            "line_width": 3,
+            "opacity": 0.5,
+            "pattern_length": 0.6,
+        },
+        camera={"target": [0, 0, 0], "parallel_scale": 3},
+    )
+    solid = pixels(atoms, config, tmp_path)
+    config.cell.line_width = 1
+    thin = pixels(atoms, config, tmp_path)
+    assert np.count_nonzero(solid[:, 94, 3]) > np.count_nonzero(thin[:, 94, 3])
+
+    runs, coverage = {}, {}
+    for style in ("solid", "dashed", "dotted", "dash-dot"):
+        config.cell.line_style = style
+        row = pixels(atoms, config, tmp_path)[60]
+        drawn = row[:, 3] > 0
+        assert row[drawn][0] == pytest.approx([51, 102, 204, 128], abs=2)
+        runs[style] = np.count_nonzero(drawn & ~np.r_[False, drawn[:-1]])
+        coverage[style] = drawn.sum()
+    assert runs["solid"] == 1 < runs["dashed"] < runs["dash-dot"]
+    assert 0 < coverage["dotted"] < coverage["dashed"] < coverage["solid"]

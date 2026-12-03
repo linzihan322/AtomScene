@@ -24,6 +24,11 @@ _SAVE_OPTIONS = {
     "JPEG": {"quality": 95, "subsampling": 0},
     "WEBP": {"lossless": True},
 }
+_CELL_PATTERNS = {
+    "dashed": (255, 255, 255, 255, 0, 0),
+    "dotted": (255, 0, 0, 0),
+    "dash-dot": (255, 255, 255, 255, 0, 0, 255, 0, 0),
+}
 
 
 class Renderer:
@@ -203,15 +208,32 @@ def _add_structure(plotter, scene, matrix):
 def _add_cell(plotter, scene, matrix):
     style = scene.cell_style
     vectors = scene.cell[np.any(scene.cell != 0, axis=1)]
-    if not style.visible or not len(vectors):
+    if not style.visible or style.opacity == 0 or not len(vectors):
         return
     corners = np.array(list(product((0, 1), repeat=len(vectors))))
     edges = np.triu(np.count_nonzero(corners[:, None] != corners, axis=2) == 1)
-    points = (corners @ vectors)[np.column_stack(np.nonzero(edges))].reshape(-1, 3)
+    segments = (corners @ vectors)[np.column_stack(np.nonzero(edges))]
+    mesh = pv.line_segments_from_points(segments.reshape(-1, 3))
+    texture = None
+    if style.line_style != "solid":
+        lengths = np.linalg.norm(segments[:, 1] - segments[:, 0], axis=1)
+        period = style.pattern_length or lengths.max() / 12
+        coordinates = np.zeros((mesh.n_points, 2))
+        coordinates[:, 1] = 0.5
+        coordinates[1::2, 0] = lengths / period
+        mesh.active_texture_coordinates = coordinates
+        pattern = _CELL_PATTERNS[style.line_style]
+        rgba = np.full((1, len(pattern), 4), 255, dtype=np.uint8)
+        rgba[0, :, 3] = pattern
+        texture = pv.Texture(rgba)
+        texture.wrap = pv.Texture.WrapType.REPEAT
+        texture.interpolate = False
     actor = plotter.add_mesh(
-        pv.line_segments_from_points(points),
+        mesh,
         color=style.color,
         line_width=style.line_width,
+        opacity=style.opacity,
+        texture=texture,
         lighting=False,
         reset_camera=False,
         render=False,

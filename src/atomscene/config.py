@@ -142,6 +142,9 @@ class CellConfig(_Config):
     visible: StrictBool = False
     color: Color = "#555555"
     line_width: Positive = 1.5
+    line_style: Literal["solid", "dashed", "dotted", "dash-dot"] = "solid"
+    pattern_length: Positive | None = None
+    opacity: Unit = 1
 
 
 class LightConfig(_Config):
