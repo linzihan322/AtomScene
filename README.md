@@ -42,7 +42,7 @@ use = ["default"]
 
 [[atoms]]
 selector = "Ni"
-scale = 1.006486
+scale = 1.006
 color = "#9daab9"
 material = "matte"
 
@@ -69,12 +69,12 @@ Use `use = []` to declare all atom and bond styles yourself. Saving with `flatte
 
 A selector accepts an element, `all`, or one-based input indices such as `index 1 3 5`.
 
-| Field             | Type  | Meaning                                            |
-| ----------------- | ----- | -------------------------------------------------- |
-| `covalent_radius` | float | Covalent radius in Å, used for bonding             |
-| `vdw_radius`      | float | Van der Waals radius in Å                          |
-| `display_radius`  | str   | Radius source, one of `covalent`, `vdw`, or `bond` |
-| `scale`           | float | Scale factor for the drawn radius                  |
+| Field             | Type  | Meaning                                                    |
+| ----------------- | ----- | ---------------------------------------------------------- |
+| `covalent_radius` | float | Covalent radius in Å, used for bonding                     |
+| `vdw_radius`      | float | Van der Waals radius in Å                                  |
+| `display_radius`  | str   | Radius source, one of `covalent`, `vdw`, or `bond`         |
+| `scale`           | float | Scale factor for the drawn radius, ignored in `bond` mode. |
 
 The default radius source is `covalent`. Covalent and van der Waals radii are multiplied by `scale` for drawing. In `bond` mode the sphere diameter matches the widest attached bond, or the general bond width for an isolated atom.
 
