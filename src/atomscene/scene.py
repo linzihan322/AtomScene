@@ -21,11 +21,12 @@ from .config import (
 @dataclass(slots=True)
 class AtomStyle:
     element: str
-    radius: float
+    covalent_radius: float
     draw_radius: float
     color: str
     visible: bool
     material: Material
+    vdw_radius: float | None = None
 
 
 @dataclass(slots=True)
@@ -90,14 +91,17 @@ class Evaluator:
         for index, (style, element) in enumerate(
             zip(atom_styles, elements, strict=True)
         ):
-            _require(style, ("radius", "color"), f"atom {index + 1} ({element})")
+            required = ("covalent_radius", "color")
+            if style.get("display_radius") == "vdw":
+                required += ("vdw_radius",)
+            _require(style, required, f"atom {index + 1} ({element})")
 
         positions = atoms.get_positions()
         if not np.isfinite(positions).all() or not np.isfinite(atoms.cell.array).all():
             raise ValueError("atom positions and cell vectors must be finite")
-        radii = np.array([style["radius"] for style in atom_styles])
+        covalent_radii = np.array([style["covalent_radius"] for style in atom_styles])
         pairs, shifts = _bond_pairs(
-            config.bonding, positions, radii, selections, atoms.pbc, atoms.cell
+            config.bonding, positions, covalent_radii, selections, atoms.pbc, atoms.cell
         )
         bond_styles = _styles(
             config.bonds,
@@ -133,9 +137,9 @@ class Evaluator:
         for index, (element, style) in enumerate(
             zip(elements, atom_styles, strict=True)
         ):
-            radius = style.pop("display_radius", "base")
+            source = style.pop("display_radius", "covalent")
             scale = style.pop("scale", 1)
-            if radius == "bond":
+            if source == "bond":
                 width = bond_widths[index] or isolated_width
                 if width is None:
                     raise ValueError(
@@ -143,7 +147,7 @@ class Evaluator:
                     )
                 draw_radius = width / 2
             else:
-                draw_radius = (style["radius"] if radius == "base" else radius) * scale
+                draw_radius = style[f"{source}_radius"] * scale
             resolved_atoms.append(
                 AtomStyle(str(element), draw_radius=draw_radius, **style)
             )

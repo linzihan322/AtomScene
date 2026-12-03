@@ -42,8 +42,7 @@ use = ["default"]
 
 [[atoms]]
 selector = "Ni"
-display_radius = 1.248043
-scale = 1.0
+scale = 1.006486
 color = "#9daab9"
 material = "matte"
 
@@ -62,15 +61,24 @@ transparent = true
 
 ### Templates and rule order
 
-List built-in names or TOML paths in `use`. Paths are relative to the file that declares them. Append `gaussview` or `materials-studio` to replace the default Jmol colors. Append `ball`, `vdw`, or `licorice` to change the drawing style. Python can list the packaged names with `RenderConfig.builtin_templates()`.
+List built-in names or TOML paths in `use`. Paths are relative to the file that declares them. The `default` template supplies both radius tables and the named materials. Append `gaussview` or `materials-studio` to replace the default Jmol colors. Append `ball`, `vdw`, or `licorice` to change the drawing style. For van der Waals spheres with hidden bonds, use `use = ["default", "vdw"]`. Python can list the public names in functional order with `RenderConfig.builtin_templates()`.
 
 Use `use = []` to declare all atom and bond styles yourself. Saving with `flatten=True` combines the templates in one TOML file. Later rules override the fields they set. Use `enabled = false` to skip a rule or `visible = false` to hide its matching geometry. Hidden atoms can still participate in bonds.
 
 ### Atoms and bonds
 
-A selector accepts an element, `all`, or one-based input indices such as `index 1 3 5`. Set `radius` to a positive base radius in Å. The `default` template includes the built-in `covalent-radii` table. The drawn radius is `display_radius` times `scale`, with the base radius used when `display_radius` is omitted. Set `display_radius = "bond"` to match the widest attached bond or the general bond width for an isolated atom.
+A selector accepts an element, `all`, or one-based input indices such as `index 1 3 5`.
 
-The last matching `[[bonding]]` rule sets an absolute `cutoff` in Å, a `radius_factor` times the sum of the base radii, or `calculate = false` to exclude the pair. Bonding rules use the periodic axes from the input structure by default. Set `periodic = false` on a rule to use direct distances for matching pairs. A cross-boundary bond is drawn as a half bond at each original atom.
+| Field             | Type  | Meaning                                            |
+| ----------------- | ----- | -------------------------------------------------- |
+| `covalent_radius` | float | Covalent radius in Å, used for bonding             |
+| `vdw_radius`      | float | Van der Waals radius in Å                          |
+| `display_radius`  | str   | Radius source, one of `covalent`, `vdw`, or `bond` |
+| `scale`           | float | Scale factor for the drawn radius                  |
+
+The default radius source is `covalent`. Covalent and van der Waals radii are multiplied by `scale` for drawing. In `bond` mode the sphere diameter matches the widest attached bond, or the general bond width for an isolated atom.
+
+The last matching `[[bonding]]` rule sets an absolute `cutoff` in Å, a `radius_factor` times the sum of the covalent radii, or `calculate = false` to exclude the pair. Bonding rules use the periodic axes from the input structure by default. Set `periodic = false` on a rule to use direct distances for matching pairs. A cross-boundary bond is drawn as a half bond at each original atom.
 
 `[[bonds]]` sets the drawing style. Use `color = "atoms"` to color each half from its endpoint. `width` is the cylinder diameter in Å.
 

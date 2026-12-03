@@ -205,7 +205,13 @@ def test_structure_rotation_moves_atoms_bonds_and_cell_together(tmp_path):
         camera={"target": [0, 0, 0], "parallel_scale": 1.8},
         cell={"visible": True, "color": "#00ff00", "line_width": 2},
         atoms=[
-            {"selector": "all", "display_radius": 0.14, "scale": 1, "color": "#ff0000"}
+            {
+                "selector": "all",
+                "display_radius": "vdw",
+                "vdw_radius": 0.14,
+                "scale": 1,
+                "color": "#ff0000",
+            }
         ],
         bonds=[{"between": ["all", "all"], "color": "#ff0000"}],
     )
@@ -227,8 +233,14 @@ def test_shadow_attenuates_only_the_selected_light(tmp_path):
     atoms = Atoms("CO", positions=[(0, 0, 0), (-0.9, 0, 1)])
     config = settings(
         atoms=[
-            {"selector": "C", "display_radius": 0.8, "scale": 1, "color": "#ffffff"},
-            {"selector": "O", "display_radius": 0.45, "scale": 1, "color": "#ffffff"},
+            {
+                "selector": "all",
+                "display_radius": "vdw",
+                "scale": 1,
+                "color": "#ffffff",
+            },
+            {"selector": "C", "vdw_radius": 0.8},
+            {"selector": "O", "vdw_radius": 0.45},
         ],
         bonding=[{"between": ["all", "all"], "calculate": False}],
         camera={"target": [0, 0, 0], "parallel_scale": 2},

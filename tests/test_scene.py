@@ -20,13 +20,22 @@ def evaluate(structure, use=None, **declarations):
 def test_partial_rules_validate_only_atoms_present():
     atoms = read(EXAMPLES / "co-ni111" / "POSCAR")
     config = RenderConfig(
-        use=["materials"],
+        use=[],
+        materials={
+            "plain": {
+                "ambient": 1,
+                "diffuse": 0,
+                "specular": 0,
+                "shininess": 1,
+                "opacity": 1,
+            }
+        },
         atoms=[
             {
                 "selector": element,
-                "radius": radius,
+                "covalent_radius": radius,
                 "color": "#778899",
-                "material": "standard",
+                "material": "plain",
             }
             for element, radius in (("Ni", 1.24), ("C", 0.76))
         ],
@@ -38,13 +47,19 @@ def test_partial_rules_validate_only_atoms_present():
         positions=atoms.positions[:-1],
     )
     assert len(evaluator.evaluate(without_oxygen, config).atoms) == len(without_oxygen)
-    with pytest.raises(ValueError, match=rf"atom {len(atoms)} \(O\): missing radius"):
+    with pytest.raises(
+        ValueError, match=rf"atom {len(atoms)} \(O\): missing covalent_radius"
+    ):
         evaluator.evaluate(atoms, config)
 
-    config.atoms[-1].radius = 0.66
-    config.atoms[-1].material = "standard"
+    config.atoms[-1].covalent_radius = 0.66
+    config.atoms[-1].material = "plain"
     oxygen = evaluator.evaluate(atoms, config).atoms[-1]
-    assert (oxygen.radius, oxygen.color, oxygen.visible) == (0.66, "#9d3434", False)
+    assert (oxygen.covalent_radius, oxygen.color, oxygen.visible) == (
+        0.66,
+        "#9d3434",
+        False,
+    )
 
 
 def test_disabled_declarations_and_undrawn_materials_are_validated():
@@ -62,7 +77,7 @@ def test_disabled_declarations_and_undrawn_materials_are_validated():
             atoms=[
                 {
                     "selector": "O",
-                    "radius": 1,
+                    "covalent_radius": 1,
                     "color": "#ff0000",
                     "visible": False,
                     "material": {"opacity": 0},
@@ -112,17 +127,41 @@ def test_nested_templates_can_move_or_flatten(tmp_path):
 
 def test_builtin_templates_lists_usable_names():
     names = RenderConfig.builtin_templates()
-    assert "default" in names
-    assert names == tuple(sorted(set(names)))
+    assert names == (
+        "default",
+        "ball-and-stick",
+        "ball",
+        "vdw",
+        "licorice",
+        "jmol",
+        "gaussview",
+        "materials-studio",
+    )
     for name in names:
         RenderConfig(use=[name]).expanded()
 
 
-def test_base_radii_use_numeric_declarations():
-    scene = evaluate(Atoms("CO"), atoms=[{"selector": "O", "radius": 0.7}])
-    assert [atom.radius for atom in scene.atoms] == [0.76, 0.7]
-    with pytest.raises(ValueError, match="radius"):
-        AtomConfig(selector="C", radius="covalent")
+def test_covalent_radius_is_numeric_and_display_radius_is_a_source():
+    scene = evaluate(Atoms("CO"), atoms=[{"selector": "O", "covalent_radius": 0.7}])
+    assert [atom.covalent_radius for atom in scene.atoms] == [0.76, 0.7]
+    with pytest.raises(ValueError, match="covalent_radius"):
+        AtomConfig(selector="C", covalent_radius="covalent")
+    with pytest.raises(ValueError, match="display_radius"):
+        AtomConfig(selector="C", display_radius=0.7)
+
+
+def test_vdw_template_selects_vdw_radii_and_hides_bonds():
+    atoms = Atoms("OHH", positions=[[0, 0, 0], [0.96, 0, 0], [-2.3, 0, 0]])
+    scene = evaluate(
+        atoms,
+        use=["default", "vdw"],
+        atoms=[{"selector": "H", "vdw_radius": 1.4, "scale": 0.85}],
+    )
+    assert [atom.covalent_radius for atom in scene.atoms] == [0.66, 0.31, 0.31]
+    assert [atom.draw_radius for atom in scene.atoms] == pytest.approx(
+        [1.5, 1.19, 1.19]
+    )
+    assert [(bond.pair, bond.visible) for bond in scene.bonds] == [((1, 2), False)]
 
 
 def test_template_and_material_cycles_report_the_chain(tmp_path):
@@ -208,8 +247,8 @@ def test_element_palettes_cover_the_periodic_table(palette):
     assert len(scene.atoms) == 118
     if palette != "jmol":
         reference = evaluate(atoms)
-        assert [atom.radius for atom in scene.atoms] == [
-            atom.radius for atom in reference.atoms
+        assert [atom.covalent_radius for atom in scene.atoms] == [
+            atom.covalent_radius for atom in reference.atoms
         ]
         assert [atom.color for atom in scene.atoms] != [
             atom.color for atom in reference.atoms

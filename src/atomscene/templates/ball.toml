@@ -2,7 +2,7 @@ use = []
 
 [[atoms]]
 selector = "all"
-display_radius = "base"
+display_radius = "covalent"
 scale = 1.05
 
 [[bonds]]

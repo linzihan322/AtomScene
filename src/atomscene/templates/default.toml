@@ -1,8 +1,151 @@
-use = ["covalent-radii", "ball-and-stick", "jmol", "materials"]
+use = ["ball-and-stick", "jmol"]
 
-[[atoms]]
-selector = "all"
-material = "standard"
+# Van der Waals display radii in Å, primarily from Alvarez (10.1039/C3DT50599E).
+# Pm and Fm–Og use free-atom estimates (10.1021/acs.jctc.4c00784).
+# The Lv estimate also uses polarizability data (10.1103/7nqz-3ddv).
+atoms = [
+  { selector = "all", material = "standard" },
+  { selector = "X", covalent_radius = 0.2, vdw_radius = 0.2 },
+  { selector = "H", covalent_radius = 0.31, vdw_radius = 1.2 },
+  { selector = "He", covalent_radius = 0.28, vdw_radius = 1.43 },
+  { selector = "Li", covalent_radius = 1.28, vdw_radius = 2.12 },
+  { selector = "Be", covalent_radius = 0.96, vdw_radius = 1.98 },
+  { selector = "B", covalent_radius = 0.84, vdw_radius = 1.91 },
+  { selector = "C", covalent_radius = 0.76, vdw_radius = 1.77 },
+  { selector = "N", covalent_radius = 0.71, vdw_radius = 1.66 },
+  { selector = "O", covalent_radius = 0.66, vdw_radius = 1.5 },
+  { selector = "F", covalent_radius = 0.57, vdw_radius = 1.46 },
+  { selector = "Ne", covalent_radius = 0.58, vdw_radius = 1.58 },
+  { selector = "Na", covalent_radius = 1.66, vdw_radius = 2.5 },
+  { selector = "Mg", covalent_radius = 1.41, vdw_radius = 2.51 },
+  { selector = "Al", covalent_radius = 1.21, vdw_radius = 2.25 },
+  { selector = "Si", covalent_radius = 1.11, vdw_radius = 2.19 },
+  { selector = "P", covalent_radius = 1.07, vdw_radius = 1.9 },
+  { selector = "S", covalent_radius = 1.05, vdw_radius = 1.89 },
+  { selector = "Cl", covalent_radius = 1.02, vdw_radius = 1.82 },
+  { selector = "Ar", covalent_radius = 1.06, vdw_radius = 1.83 },
+  { selector = "K", covalent_radius = 2.03, vdw_radius = 2.73 },
+  { selector = "Ca", covalent_radius = 1.76, vdw_radius = 2.62 },
+  { selector = "Sc", covalent_radius = 1.7, vdw_radius = 2.58 },
+  { selector = "Ti", covalent_radius = 1.6, vdw_radius = 2.46 },
+  { selector = "V", covalent_radius = 1.53, vdw_radius = 2.42 },
+  { selector = "Cr", covalent_radius = 1.39, vdw_radius = 2.45 },
+  { selector = "Mn", covalent_radius = 1.39, vdw_radius = 2.45 },
+  { selector = "Fe", covalent_radius = 1.32, vdw_radius = 2.44 },
+  { selector = "Co", covalent_radius = 1.26, vdw_radius = 2.4 },
+  { selector = "Ni", covalent_radius = 1.24, vdw_radius = 2.4 },
+  { selector = "Cu", covalent_radius = 1.32, vdw_radius = 2.38 },
+  { selector = "Zn", covalent_radius = 1.22, vdw_radius = 2.39 },
+  { selector = "Ga", covalent_radius = 1.22, vdw_radius = 2.32 },
+  { selector = "Ge", covalent_radius = 1.2, vdw_radius = 2.29 },
+  { selector = "As", covalent_radius = 1.19, vdw_radius = 1.88 },
+  { selector = "Se", covalent_radius = 1.2, vdw_radius = 1.82 },
+  { selector = "Br", covalent_radius = 1.2, vdw_radius = 1.86 },
+  { selector = "Kr", covalent_radius = 1.16, vdw_radius = 2.25 },
+  { selector = "Rb", covalent_radius = 2.2, vdw_radius = 3.21 },
+  { selector = "Sr", covalent_radius = 1.95, vdw_radius = 2.84 },
+  { selector = "Y", covalent_radius = 1.9, vdw_radius = 2.75 },
+  { selector = "Zr", covalent_radius = 1.75, vdw_radius = 2.52 },
+  { selector = "Nb", covalent_radius = 1.64, vdw_radius = 2.56 },
+  { selector = "Mo", covalent_radius = 1.54, vdw_radius = 2.45 },
+  { selector = "Tc", covalent_radius = 1.47, vdw_radius = 2.44 },
+  { selector = "Ru", covalent_radius = 1.46, vdw_radius = 2.46 },
+  { selector = "Rh", covalent_radius = 1.42, vdw_radius = 2.44 },
+  { selector = "Pd", covalent_radius = 1.39, vdw_radius = 2.15 },
+  { selector = "Ag", covalent_radius = 1.45, vdw_radius = 2.53 },
+  { selector = "Cd", covalent_radius = 1.44, vdw_radius = 2.49 },
+  { selector = "In", covalent_radius = 1.42, vdw_radius = 2.43 },
+  { selector = "Sn", covalent_radius = 1.39, vdw_radius = 2.42 },
+  { selector = "Sb", covalent_radius = 1.39, vdw_radius = 2.47 },
+  { selector = "Te", covalent_radius = 1.38, vdw_radius = 1.99 },
+  { selector = "I", covalent_radius = 1.39, vdw_radius = 2.04 },
+  { selector = "Xe", covalent_radius = 1.4, vdw_radius = 2.06 },
+  { selector = "Cs", covalent_radius = 2.44, vdw_radius = 3.48 },
+  { selector = "Ba", covalent_radius = 2.15, vdw_radius = 3.03 },
+  { selector = "La", covalent_radius = 2.07, vdw_radius = 2.98 },
+  { selector = "Ce", covalent_radius = 2.04, vdw_radius = 2.88 },
+  { selector = "Pr", covalent_radius = 2.03, vdw_radius = 2.92 },
+  { selector = "Nd", covalent_radius = 2.01, vdw_radius = 2.95 },
+  { selector = "Pm", covalent_radius = 1.99, vdw_radius = 2.88 },
+  { selector = "Sm", covalent_radius = 1.98, vdw_radius = 2.9 },
+  { selector = "Eu", covalent_radius = 1.98, vdw_radius = 2.87 },
+  { selector = "Gd", covalent_radius = 1.96, vdw_radius = 2.83 },
+  { selector = "Tb", covalent_radius = 1.94, vdw_radius = 2.79 },
+  { selector = "Dy", covalent_radius = 1.92, vdw_radius = 2.87 },
+  { selector = "Ho", covalent_radius = 1.92, vdw_radius = 2.81 },
+  { selector = "Er", covalent_radius = 1.89, vdw_radius = 2.83 },
+  { selector = "Tm", covalent_radius = 1.9, vdw_radius = 2.79 },
+  { selector = "Yb", covalent_radius = 1.87, vdw_radius = 2.8 },
+  { selector = "Lu", covalent_radius = 1.87, vdw_radius = 2.74 },
+  { selector = "Hf", covalent_radius = 1.75, vdw_radius = 2.63 },
+  { selector = "Ta", covalent_radius = 1.7, vdw_radius = 2.53 },
+  { selector = "W", covalent_radius = 1.62, vdw_radius = 2.57 },
+  { selector = "Re", covalent_radius = 1.51, vdw_radius = 2.49 },
+  { selector = "Os", covalent_radius = 1.44, vdw_radius = 2.48 },
+  { selector = "Ir", covalent_radius = 1.41, vdw_radius = 2.41 },
+  { selector = "Pt", covalent_radius = 1.36, vdw_radius = 2.29 },
+  { selector = "Au", covalent_radius = 1.36, vdw_radius = 2.32 },
+  { selector = "Hg", covalent_radius = 1.32, vdw_radius = 2.45 },
+  { selector = "Tl", covalent_radius = 1.45, vdw_radius = 2.47 },
+  { selector = "Pb", covalent_radius = 1.46, vdw_radius = 2.6 },
+  { selector = "Bi", covalent_radius = 1.48, vdw_radius = 2.54 },
+  { selector = "Po", covalent_radius = 1.4, vdw_radius = 1.97 },
+  { selector = "At", covalent_radius = 1.5, vdw_radius = 2.02 },
+  { selector = "Rn", covalent_radius = 1.5, vdw_radius = 2.2 },
+  { selector = "Fr", covalent_radius = 2.6, vdw_radius = 3.48 },
+  { selector = "Ra", covalent_radius = 2.21, vdw_radius = 2.83 },
+  { selector = "Ac", covalent_radius = 2.15, vdw_radius = 2.8 },
+  { selector = "Th", covalent_radius = 2.06, vdw_radius = 2.93 },
+  { selector = "Pa", covalent_radius = 2.0, vdw_radius = 2.88 },
+  { selector = "U", covalent_radius = 1.96, vdw_radius = 2.71 },
+  { selector = "Np", covalent_radius = 1.9, vdw_radius = 2.82 },
+  { selector = "Pu", covalent_radius = 1.87, vdw_radius = 2.81 },
+  { selector = "Am", covalent_radius = 1.8, vdw_radius = 2.83 },
+  { selector = "Cm", covalent_radius = 1.69, vdw_radius = 3.05 },
+  { selector = "Bk", covalent_radius = 2.0, vdw_radius = 3.4 },
+  { selector = "Cf", covalent_radius = 2.0, vdw_radius = 3.05 },
+  { selector = "Es", covalent_radius = 2.0, vdw_radius = 2.7 },
+  { selector = "Fm", covalent_radius = 2.0, vdw_radius = 2.65 },
+  { selector = "Md", covalent_radius = 2.0, vdw_radius = 2.65 },
+  { selector = "No", covalent_radius = 2.0, vdw_radius = 2.65 },
+  { selector = "Lr", covalent_radius = 2.0, vdw_radius = 3.08 },
+  { selector = "Rf", covalent_radius = 2.0, vdw_radius = 2.65 },
+  { selector = "Db", covalent_radius = 2.0, vdw_radius = 2.3 },
+  { selector = "Sg", covalent_radius = 2.0, vdw_radius = 2.29 },
+  { selector = "Bh", covalent_radius = 2.0, vdw_radius = 2.27 },
+  { selector = "Hs", covalent_radius = 2.0, vdw_radius = 2.25 },
+  { selector = "Mt", covalent_radius = 2.0, vdw_radius = 2.24 },
+  { selector = "Ds", covalent_radius = 2.0, vdw_radius = 2.22 },
+  { selector = "Rg", covalent_radius = 2.0, vdw_radius = 2.22 },
+  { selector = "Cn", covalent_radius = 2.0, vdw_radius = 2.17 },
+  { selector = "Nh", covalent_radius = 2.0, vdw_radius = 2.19 },
+  { selector = "Fl", covalent_radius = 2.0, vdw_radius = 2.21 },
+  { selector = "Mc", covalent_radius = 2.0, vdw_radius = 2.49 },
+  { selector = "Lv", covalent_radius = 2.0, vdw_radius = 2.47 },
+  { selector = "Ts", covalent_radius = 2.0, vdw_radius = 2.49 },
+  { selector = "Og", covalent_radius = 2.0, vdw_radius = 2.41 },
+]
+
+[materials.standard]
+ambient = 0.24
+diffuse = 0.76
+specular = 0.20
+shininess = 28
+opacity = 1.0
+
+[materials.matte]
+ambient = 0.30
+diffuse = 0.70
+specular = 0.0
+shininess = 28
+opacity = 1.0
+
+[materials.glossy]
+ambient = 0.24
+diffuse = 0.76
+specular = 0.48
+shininess = 58
+opacity = 1.0
 
 [[bonding]]
 between = ["all", "all"]

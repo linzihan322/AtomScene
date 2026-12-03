@@ -2,20 +2,17 @@ use = ["default"]
 
 [[atoms]]
 selector = "Ni"
-display_radius = 1.248043
-scale = 1.0
+scale = 1.0064862903225806
 color = "#9daab9"
 
 [[atoms]]
 selector = "C"
-display_radius = 0.510007
-scale = 1.0
+scale = 0.6710618421052631
 color = "#434852"
 
 [[atoms]]
 selector = "O"
-display_radius = 0.640026
-scale = 1.0
+scale = 0.9697363636363636
 
 [[bonding]]
 between = ["all", "all"]

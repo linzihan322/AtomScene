@@ -29,6 +29,16 @@ Unit = Annotated[StrictFloat, Field(ge=0, le=1)]
 Shininess = Annotated[StrictFloat, Field(ge=0, le=128)]
 _INDEX = re.compile(r"index(?: +[1-9][0-9]*)+")
 _TEMPLATES = files("atomscene").joinpath("templates")
+_BUILTIN_TEMPLATES = (
+    "default",
+    "ball-and-stick",
+    "ball",
+    "vdw",
+    "licorice",
+    "jmol",
+    "gaussview",
+    "materials-studio",
+)
 
 
 def _vector_input(value):
@@ -86,8 +96,9 @@ class AtomConfig(_Config):
     enabled: StrictBool = True
     visible: StrictBool | None = None
     color: Color | None = None
-    radius: Positive | None = None
-    display_radius: Positive | Literal["base", "bond"] | None = None
+    covalent_radius: Positive | None = None
+    vdw_radius: Positive | None = None
+    display_radius: Literal["covalent", "vdw", "bond"] | None = None
     scale: Positive | None = None
     material: str | MaterialConfig | None = None
 
@@ -188,14 +199,8 @@ class RenderConfig(_Config):
 
     @staticmethod
     def builtin_templates() -> tuple[str, ...]:
-        """Return the built-in names accepted by `use`, in alphabetical order."""
-        return tuple(
-            sorted(
-                entry.name.removesuffix(".toml")
-                for entry in _TEMPLATES.iterdir()
-                if entry.name.endswith(".toml") and entry.is_file()
-            )
-        )
+        """Return the built-in names in default, drawing style, and palette order."""
+        return _BUILTIN_TEMPLATES
 
     @classmethod
     def load(cls, source: str | Path) -> "RenderConfig":
@@ -267,6 +272,8 @@ def _expand(config: RenderConfig, merged: dict, chain: list[str]) -> None:
             source = (directory / Path(ref).expanduser()).resolve()
             name = str(source)
         else:
+            if ref not in _BUILTIN_TEMPLATES:
+                raise ValueError(f"unknown template: {ref}")
             source = _TEMPLATES.joinpath(f"{ref}.toml")
             name = ref
         if name in chain:
