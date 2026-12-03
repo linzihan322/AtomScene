@@ -21,7 +21,7 @@ source .venv/bin/activate
 atomscene render examples/co-ni111/POSCAR -c examples/co-ni111.toml -o figure.png
 ```
 
-The CLI uses the last frame of a multi-frame file and writes a PNG next to the input by default. Choose PNG, JPEG, TIFF, WebP, or BMP with the output filename. PNG, TIFF, and lossless WebP support a transparent background. JPEG uses quality 95 and full chroma resolution.
+The CLI uses the last frame of a multi-frame file and writes a PNG next to the input by default.
 
 ```python
 from ase.io import read
@@ -60,16 +60,61 @@ height = 1200
 transparent = true
 ```
 
-- **Templates.** List built-in names or TOML paths in `use`. Python can list the packaged names with `RenderConfig.builtin_templates()`. Paths are relative to the file that declares them. Append `gaussview` or `materials-studio` to replace the default Jmol colors. Append `ball`, `vdw`, or `licorice` to change the drawing style. Use `use = []` to declare all atom and bond styles yourself. Saving with `flatten=True` combines the templates in one TOML file.
-- **Atoms.** A selector accepts an element, `all`, or one-based input indices such as `index 1 3 5`. Set `radius` to a positive base radius in Å. The `default` template includes the built-in `covalent-radii` table. The drawn radius is `display_radius` times `scale`, with the base radius used when `display_radius` is omitted. Set `display_radius = "bond"` to match the widest attached bond or the general bond width for an isolated atom.
-- **Bonds.** The last matching `[[bonding]]` rule sets an absolute `cutoff` in Å, a `radius_factor` times the sum of the base radii, or `calculate = false` to exclude the pair. `[[bonds]]` sets the drawing style. Use `color = "atoms"` to color each half from its endpoint. `width` is the cylinder diameter in Å.
-- **Overrides.** Later rules override the fields they set. Use `enabled = false` to skip a rule or `visible = false` to hide its matching geometry. Hidden atoms can still participate in bonds.
-- **Materials and lights.** Phong materials use `ambient`, `diffuse`, `specular`, and `opacity` from 0 to 1, and `shininess` from 0 to 128. Use `standard`, `matte`, or `glossy`, or define a new material in `[materials.name]`. Each `[lighting.lights.name]` defines a world-space ray `direction`, `color`, and `intensity`. Turn a light off with `enabled = false` or enable its shadows with `shadow = true`. Set `ambient_occlusion = true` in `[lighting]` to emphasize contact shading.
-- **View.** Rotation applies about world X, Y, and Z in degrees, then `translation` moves the structure in Å. The camera looks along −Z with +Y up. Use `projection = "perspective"` in `[camera]` to switch from the default orthographic view. Increase `zoom` to enlarge the subject. Set `target` and `parallel_scale` for fixed orthographic framing.
-- **Cell.** Set `visible = true` in `[cell]` to show the cell edges. Set `color` to a hex color, `line_width` in pixels, and `opacity` from 0 to 1. Choose `solid` (default), `dashed`, `dotted`, or `dash-dot` for `line_style`. For patterned lines, `pattern_length` is the length of one repeat in Å. It defaults to one twelfth of the longest cell edge.
+### Templates and rule order
 
-Set image dimensions in pixels with `width` and `height` in `[output]`. The `antialiasing` options are `fxaa`, `ssaa`, and `none`.
+List built-in names or TOML paths in `use`. Paths are relative to the file that declares them. Append `gaussview` or `materials-studio` to replace the default Jmol colors. Append `ball`, `vdw`, or `licorice` to change the drawing style. Python can list the packaged names with `RenderConfig.builtin_templates()`.
 
-Bonding rules use the periodic axes from the input structure by default. Set `periodic = false` on a rule to use direct distances for matching pairs. A cross-boundary bond is drawn as a half bond at each original atom.
+Use `use = []` to declare all atom and bond styles yourself. Saving with `flatten=True` combines the templates in one TOML file. Later rules override the fields they set. Use `enabled = false` to skip a rule or `visible = false` to hide its matching geometry. Hidden atoms can still participate in bonds.
 
-The CO/Ni(111) example uses a 4 × 4 surface cell with one adsorbed CO and draws touching spheres. The [periodic table example](examples/periodic-table.toml) displays the element palette from H to Og.
+### Atoms and bonds
+
+A selector accepts an element, `all`, or one-based input indices such as `index 1 3 5`. Set `radius` to a positive base radius in Å. The `default` template includes the built-in `covalent-radii` table. The drawn radius is `display_radius` times `scale`, with the base radius used when `display_radius` is omitted. Set `display_radius = "bond"` to match the widest attached bond or the general bond width for an isolated atom.
+
+The last matching `[[bonding]]` rule sets an absolute `cutoff` in Å, a `radius_factor` times the sum of the base radii, or `calculate = false` to exclude the pair. Bonding rules use the periodic axes from the input structure by default. Set `periodic = false` on a rule to use direct distances for matching pairs. A cross-boundary bond is drawn as a half bond at each original atom.
+
+`[[bonds]]` sets the drawing style. Use `color = "atoms"` to color each half from its endpoint. `width` is the cylinder diameter in Å.
+
+### Materials
+
+Use `material = "matte"` in an atom or bond rule to select a named material. The built-in presets are `standard`, `matte`, and `glossy`. Define a reusable material in `[materials.name]` and set `base` to inherit from a preset or another named material. The fields you set override the inherited values.
+
+```toml
+use = ["default"]
+
+[materials.substrate]
+base = "matte"
+diffuse = 0.65
+
+[[atoms]]
+selector = "Ni"
+material = "substrate"
+
+[[atoms]]
+selector = "O"
+material = { opacity = 0.85 }
+
+[[bonds]]
+between = ["C", "O"]
+material = { base = "glossy", opacity = 0.65 }
+```
+
+Use an inline table to customize the material within one rule. In this example, oxygen keeps its earlier material settings and changes only `opacity`. The C–O bond takes its settings from `glossy` and overrides `opacity` for that bond rule. Phong materials use `ambient`, `diffuse`, `specular`, and `opacity` from 0 to 1, and `shininess` from 0 to 128.
+
+### Lighting
+
+Each `[lighting.lights.name]` defines a world-space ray `direction`, `color`, and `intensity`. Turn a light off with `enabled = false` or enable its shadows with `shadow = true`. Set `ambient_occlusion = true` in `[lighting]` to emphasize contact shading.
+
+### View and cell
+
+Rotation applies about world X, Y, and Z in degrees, then `translation` moves the structure in Å. The camera looks along −Z with +Y up. Use `projection = "perspective"` in `[camera]` to switch from the default orthographic view. Increase `zoom` to enlarge the subject. Set `target` and `parallel_scale` for fixed orthographic framing.
+
+Set `visible = true` in `[cell]` to show the cell edges. Set `color` to a hex color, `line_width` in pixels, and `opacity` from 0 to 1. Choose `solid` (default), `dashed`, `dotted`, or `dash-dot` for `line_style`. For patterned lines, `pattern_length` is the length of one repeat in Å. It defaults to one twelfth of the longest cell edge.
+
+### Output
+
+Set image dimensions in pixels with `width` and `height` in `[output]`. The `antialiasing` options are `fxaa`, `ssaa`, and `none`. Choose PNG, JPEG, TIFF, WebP, or BMP with the output filename. PNG, TIFF, and lossless WebP support a transparent background. JPEG uses quality 95 and full chroma resolution.
+
+## Examples
+
+- CO/Ni(111) uses a 4 × 4 surface cell with one adsorbed CO and draws touching spheres. [Structure](examples/co-ni111/POSCAR) · [Configuration](examples/co-ni111.toml)
+- The periodic table displays the element palette from H to Og. [Structure](examples/periodic-table.xyz) · [Configuration](examples/periodic-table.toml)
