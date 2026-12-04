@@ -20,9 +20,10 @@ calculate = false
 
 [transform]
 rotation = [-55, 0, 0]
+translation = [0, 4.38]
 
 [camera]
-zoom = 1.25
+zoom = 1.83
 
 [output]
 width = 1100

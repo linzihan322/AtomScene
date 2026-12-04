@@ -114,7 +114,23 @@ Each `[lighting.lights.name]` defines a world-space ray `direction`, `color`, an
 
 ### View and cell
 
-Rotation applies about world X, Y, and Z in degrees, then `translation` moves the structure in Å. The camera looks along −Z with +Y up. Use `projection = "perspective"` in `[camera]` to switch from the default orthographic view. Increase `zoom` to enlarge the subject. Set `target` and `parallel_scale` for fixed orthographic framing.
+`[transform].rotation` rotates the structure about fixed X, Y, and Z axes in degrees. The pivot is the cell midpoint for periodic structures and the mean atom position otherwise. A two-component `translation` pans in the world XY plane in Å.
+
+The camera looks along −Z with +Y up. Set `[camera].projection` to `"orthographic"` (or `"o"`) or `"perspective"`. With zero translation and `zoom = 1`, the initial view fits the enclosing sphere of the visible geometry at any rotation. `zoom` magnifies this view.
+
+Use `Scene.reset_view()` to restore the initial view. `Scene.fit_view()` fits the current rotation. Omit the selector to fit all visible geometry, including the cell outline. A later rotation can move geometry outside the fitted frame. Pass `config` to either method to write the new translation and zoom back for saving.
+
+```python
+from ase.io import read
+from atomscene import Evaluator, RenderConfig, render
+
+atoms = read("structure.xyz")
+config = RenderConfig(use=["default"])
+scene = Evaluator().evaluate(atoms, config)
+scene.fit_view("index 1 2", config=config)
+config.save("view.toml")
+render(atoms, config=config, output="detail.png")
+```
 
 Set `visible = true` in `[cell]` to show the cell edges. Set `color` to a hex color, `line_width` in pixels, and `opacity` from 0 to 1. Choose `solid` (default), `dashed`, `dotted`, or `dash-dot` for `line_style`. For patterned lines, `pattern_length` is the length of one repeat in Å. It defaults to one twelfth of the longest cell edge.
 

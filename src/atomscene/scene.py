@@ -1,6 +1,7 @@
 """Evaluate rendering rules in the input structure's coordinate system."""
 
 from dataclasses import dataclass
+from itertools import product
 
 import numpy as np
 from ase import Atoms
@@ -61,6 +62,7 @@ class Scene:
 
     positions: np.ndarray
     cell: np.ndarray
+    pbc: tuple[bool, bool, bool]
     atoms: list[AtomStyle]
     bonds: list[BondStyle]
     transform: TransformConfig
@@ -68,6 +70,46 @@ class Scene:
     cell_style: CellConfig
     lighting: LightingConfig
     output: OutputConfig
+
+    @property
+    def center(self) -> np.ndarray:
+        """Return the cell midpoint for periodic or empty structures, else the atom mean."""
+        if any(self.pbc) or not len(self.positions):
+            return self.cell.sum(axis=0) / 2
+        return self.positions.mean(axis=0)
+
+    def reset_view(self, *, config: RenderConfig | None = None) -> None:
+        """Restore the initial view that fits every rotation.
+
+        Args:
+            config: Optional configuration to update with the new pan and zoom.
+        """
+        self._set_view((0.0, 0.0), 1.0, config)
+
+    def fit_view(
+        self, selector: str | None = None, *, config: RenderConfig | None = None
+    ) -> None:
+        """Pan and zoom to frame the target at the current rotation.
+
+        Args:
+            selector: Fit matching atoms and bonds between them. Omit to fit
+                all visible geometry, including the cell outline.
+            config: Optional configuration to update with the new pan and zoom.
+
+        Raises:
+            ValueError: The selector is invalid or the target has no visible geometry.
+        """
+        from .view import _fit_view
+
+        translation, zoom = _fit_view(self, selector)
+        self._set_view(translation, zoom, config)
+
+    def _set_view(self, translation, zoom, config):
+        self.transform.translation = translation
+        self.camera.zoom = zoom
+        if config is not None:
+            config.transform.translation = translation
+            config.camera.zoom = zoom
 
 
 class Evaluator:
@@ -177,16 +219,38 @@ class Evaluator:
             )
 
         return Scene(
-            positions,
-            atoms.cell.array.copy(),
-            resolved_atoms,
-            bonds,
-            config.transform,
-            config.camera,
-            config.cell,
-            config.lighting,
-            config.output,
+            positions=positions,
+            cell=atoms.cell.array.copy(),
+            pbc=tuple(map(bool, atoms.pbc)),
+            atoms=resolved_atoms,
+            bonds=bonds,
+            transform=config.transform,
+            camera=config.camera,
+            cell_style=config.cell,
+            lighting=config.lighting,
+            output=config.output,
         )
+
+
+def _bond_segments(scene, bond):
+    start, end = scene.positions[np.asarray(bond.pair) - 1]
+    if any(bond.shift):
+        half = (end - start + np.asarray(bond.shift) @ scene.cell) / 2
+        return (start, start + half), (end - half, end)
+    return ((start, end),)
+
+
+def _cell_segments(scene):
+    vectors = scene.cell[np.any(scene.cell != 0, axis=1)]
+    if (
+        not scene.cell_style.visible
+        or scene.cell_style.opacity == 0
+        or not len(vectors)
+    ):
+        return np.empty((0, 2, 3))
+    corners = np.array(list(product((0, 1), repeat=len(vectors))))
+    edges = np.triu(np.count_nonzero(corners[:, None] != corners, axis=2) == 1)
+    return (corners @ vectors)[np.column_stack(np.nonzero(edges))]
 
 
 def _selection(selector: str, elements: np.ndarray) -> np.ndarray:

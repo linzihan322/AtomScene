@@ -105,7 +105,7 @@ def test_nested_templates_can_move_or_flatten(tmp_path):
     config = RenderConfig.load(local)
     config.camera.zoom = 1
     config.output.width = 480
-    config.transform.center = np.array([0, 1, 2])
+    config.transform.translation = np.array([1, 2])
     atoms = Atoms("O")
     expected = Evaluator().evaluate(atoms, config)
     assert expected.atoms[0].color == "#115599"
@@ -113,7 +113,7 @@ def test_nested_templates_can_move_or_flatten(tmp_path):
     assert expected.atoms[0].material.specular == 0.15
     assert expected.camera.zoom == 1
     assert expected.output.width == 480
-    assert expected.transform.center == (0, 1, 2)
+    assert expected.transform.translation == (1, 2)
     for flatten in (False, True):
         target = config.save(tmp_path / f"{flatten}.toml", flatten=flatten)
         saved = RenderConfig.load(target)
@@ -122,7 +122,17 @@ def test_nested_templates_can_move_or_flatten(tmp_path):
         actual = Evaluator().evaluate(atoms, saved)
         assert actual.atoms == expected.atoms
         assert actual.camera == expected.camera
+        assert actual.transform == expected.transform
         assert actual.output == expected.output
+
+
+def test_structure_center_uses_cell_midpoint_only_for_periodic_structures():
+    atoms = Atoms(
+        "O", positions=[[0.2, 0.3, 0.4]], cell=[[4, 0, 0], [1, 6, 0], [0, 0, 8]]
+    )
+    assert evaluate(atoms).center.tolist() == [0.2, 0.3, 0.4]
+    atoms.pbc = [True, False, False]
+    assert evaluate(atoms).center.tolist() == [2.5, 3, 4]
 
 
 def test_builtin_templates_lists_usable_names():

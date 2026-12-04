@@ -4,10 +4,11 @@ use = ["default", "materials-studio"]
 between = ["all", "all"]
 visible = false
 
+[transform]
+translation = [2.47, -2.053]
+
 [camera]
-projection = "orthographic"
-target = [34, 7, 0]
-parallel_scale = 20.5
+zoom = 2.114
 
 [output]
 width = 1800

@@ -62,6 +62,7 @@ def _selector(value):
 Vector = Annotated[
     tuple[StrictFloat, StrictFloat, StrictFloat], BeforeValidator(_vector_input)
 ]
+Vector2 = Annotated[tuple[StrictFloat, StrictFloat], BeforeValidator(_vector_input)]
 Direction = Annotated[Vector, AfterValidator(_nonzero)]
 Selector = Annotated[str, AfterValidator(_selector)]
 
@@ -179,33 +180,26 @@ class BondConfig(_Config):
 
 
 class TransformConfig(_Config):
-    """Rigid transform applied before framing the structure.
+    """Recenter the structure, rotate it, then pan in the view plane.
 
     Attributes:
         rotation: Angles in degrees about fixed X, Y, and Z axes, in that order.
-        center: Rotation center in Å. Omit it to use the mean atom position
-            or the cell center for an empty structure.
-        translation: Displacement in Å applied after rotation.
+        translation: World XY displacement in Å applied after rotation.
     """
 
     rotation: Vector = (0, 0, 0)
-    center: Vector | None = None
-    translation: Vector = (0, 0, 0)
+    translation: Vector2 = (0, 0)
 
 
 class CameraConfig(_Config):
     """Camera looking along world −Z with +Y up.
 
     Attributes:
-        projection: Projection mode. Defaults to orthographic.
-        target: World-space focal point in Å. Defaults to automatic framing.
-        parallel_scale: Half the orthographic viewport height in Å before zoom.
-        zoom: Zoom factor applied after framing.
+        projection: Orthographic (also `o`) or perspective projection.
+        zoom: Magnification relative to the initial view.
     """
 
-    projection: Literal["orthographic", "perspective"] = "orthographic"
-    target: Vector | None = None
-    parallel_scale: Positive | None = None
+    projection: Literal["orthographic", "o", "perspective"] = "orthographic"
     zoom: Positive = 1
 
 

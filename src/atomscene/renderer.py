@@ -2,7 +2,6 @@
 
 from collections import defaultdict
 from dataclasses import dataclass
-from itertools import product
 from pathlib import Path
 
 import numpy as np
@@ -11,7 +10,8 @@ from PIL import Image, ImageColor
 from vtkmodules.vtkRenderingCore import vtkGlyph3DMapper
 
 from .config import Material
-from .scene import Scene
+from .scene import Scene, _bond_segments, _cell_segments
+from .view import _camera_frame, _framing_geometry, _structure_transform
 
 _FORMATS = {
     ".bmp": "BMP",
@@ -67,11 +67,11 @@ class Renderer:
             plotter.render_window.SetAlphaBitPlanes(1)
             if settings.antialiasing != "none":
                 plotter.enable_anti_aliasing(settings.antialiasing)
-            matrix = _structure_matrix(scene)
+            matrix = _structure_transform(scene, scene.transform.translation).matrix
             _add_structure(plotter, scene, matrix)
             _add_cell(plotter, scene, matrix)
             _set_lighting(plotter, scene.lighting)
-            _set_camera(plotter, scene.camera)
+            _set_camera(plotter, scene)
             pixels = plotter.screenshot(transparent_background=transparent)
         finally:
             plotter.close()
@@ -138,26 +138,6 @@ def _add_glyphs(plotter, source, glyphs, matrix):
         plotter.add_actor(actor, render=False)
 
 
-def _structure_matrix(scene):
-    settings = scene.transform
-    center = settings.center
-    if center is None:
-        center = (
-            scene.positions.mean(axis=0)
-            if len(scene.positions)
-            else scene.cell.sum(axis=0) / 2
-        )
-    x, y, z = settings.rotation
-    return (
-        pv.Transform(point=center)
-        .rotate_x(x)
-        .rotate_y(y)
-        .rotate_z(z)
-        .translate(settings.translation)
-        .matrix
-    )
-
-
 def _add_structure(plotter, scene, matrix):
     atom_glyphs = [
         _Glyph(point, atom.draw_radius, atom.color, atom.material)
@@ -176,30 +156,22 @@ def _add_structure(plotter, scene, matrix):
         if not bond.visible or bond.material.opacity == 0:
             continue
         first, second = (index - 1 for index in bond.pair)
-        start, end = scene.positions[[first, second]]
-        axis = end - start
-        periodic = any(bond.shift)
-        if periodic:
-            axis = (axis + np.asarray(bond.shift) @ scene.cell) / 2
-        scale = (np.linalg.norm(axis), bond.width / 2, bond.width / 2)
         first_color, second_color = (
             (scene.atoms[first].color, scene.atoms[second].color)
             if bond.color == "atoms"
             else (bond.color, bond.color)
         )
-        if periodic:
-            offset = axis / 2
-            solid.append(
-                _Glyph(start + offset, scale, first_color, bond.material, axis)
-            )
-            solid.append(_Glyph(end - offset, scale, second_color, bond.material, axis))
-            continue
-        center = (start + end) / 2
-        if first_color == second_color:
-            solid.append(_Glyph(center, scale, first_color, bond.material, axis))
-        else:
-            left.append(_Glyph(center, scale, first_color, bond.material, axis))
-            right.append(_Glyph(center, scale, second_color, bond.material, axis))
+        segments = _bond_segments(scene, bond)
+        for index, (start, end) in enumerate(segments):
+            axis = end - start
+            scale = (np.linalg.norm(axis), bond.width / 2, bond.width / 2)
+            center = (start + end) / 2
+            if len(segments) == 2 or first_color == second_color:
+                color = (first_color, second_color)[index]
+                solid.append(_Glyph(center, scale, color, bond.material, axis))
+            else:
+                left.append(_Glyph(center, scale, first_color, bond.material, axis))
+                right.append(_Glyph(center, scale, second_color, bond.material, axis))
     if solid or left:
         cylinder = pv.Cylinder(direction=(1, 0, 0), radius=1, height=1, resolution=32)
         _add_glyphs(plotter, cylinder, solid, matrix)
@@ -220,13 +192,10 @@ def _add_structure(plotter, scene, matrix):
 
 
 def _add_cell(plotter, scene, matrix):
-    style = scene.cell_style
-    vectors = scene.cell[np.any(scene.cell != 0, axis=1)]
-    if not style.visible or style.opacity == 0 or not len(vectors):
+    segments = _cell_segments(scene)
+    if not len(segments):
         return
-    corners = np.array(list(product((0, 1), repeat=len(vectors))))
-    edges = np.triu(np.count_nonzero(corners[:, None] != corners, axis=2) == 1)
-    segments = (corners @ vectors)[np.column_stack(np.nonzero(edges))]
+    style = scene.cell_style
     mesh = pv.line_segments_from_points(segments.reshape(-1, 3))
     texture = None
     if style.line_style != "solid":
@@ -276,16 +245,14 @@ def _set_lighting(plotter, settings):
         plotter.enable_ssao()
 
 
-def _set_camera(plotter, settings):
-    plotter.camera_position = [(0, 0, 1), (0, 0, 0), (0, 1, 0)]
+def _set_camera(plotter, scene):
+    distance, _, extent = _camera_frame(scene, *_framing_geometry(scene))
+    extent /= scene.camera.zoom
+    plotter.camera_position = [(0, 0, distance), (0, 0, 0), (0, 1, 0)]
     camera = plotter.camera
-    camera.parallel_projection = settings.projection == "orthographic"
-    plotter.reset_camera(render=False)
-    if settings.target is not None:
-        offset = np.asarray(settings.target) - camera.focal_point
-        camera.position = np.asarray(camera.position) + offset
-        camera.focal_point = settings.target
-    if camera.parallel_projection and settings.parallel_scale is not None:
-        camera.parallel_scale = settings.parallel_scale
-    camera.Zoom(settings.zoom)
+    camera.parallel_projection = scene.camera.projection != "perspective"
+    if camera.parallel_projection:
+        camera.parallel_scale = extent
+    else:
+        camera.view_angle = float(np.degrees(2 * np.arctan(extent)))
     plotter.renderer.ResetCameraClippingRange()
