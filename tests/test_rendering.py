@@ -166,6 +166,16 @@ def test_fit_can_frame_the_cell_or_a_selection_and_survives_save(projection, tmp
     np.testing.assert_array_equal(pixels(atoms, saved, tmp_path), selected)
 
 
+def test_perspective_fit_centers_geometry_at_different_depths(tmp_path):
+    atoms = Atoms("C2", positions=[[-4, -0.8, -5], [4, 0.8, 5]])
+    config = settings(camera={"projection": "perspective"})
+    config.output.width, config.output.height = 400, 240
+    Evaluator().evaluate(atoms, config).fit_view(config=config)
+    rows, columns = np.nonzero(pixels(atoms, config, tmp_path)[..., 3])
+    assert (columns.min() + columns.max()) / 2 == pytest.approx(199.5, abs=1)
+    assert (rows.min() + rows.max()) / 2 == pytest.approx(119.5, abs=1)
+
+
 @pytest.mark.parametrize("primitive", ["sphere", "bond"])
 def test_phong_specular_and_shininess_change_highlights(primitive, tmp_path):
     config = settings(

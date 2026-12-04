@@ -116,7 +116,7 @@ Each `[lighting.lights.name]` defines a world-space ray `direction`, `color`, an
 
 `[transform].rotation` rotates the structure about fixed X, Y, and Z axes in degrees. The pivot is the cell midpoint for periodic structures and the mean atom position otherwise. A two-component `translation` pans in the world XY plane in Å.
 
-The camera looks along −Z with +Y up. Set `[camera].projection` to `"orthographic"` (or `"o"`) or `"perspective"`. With zero translation and `zoom = 1`, the initial view fits the enclosing sphere of the visible geometry at any rotation. `zoom` magnifies this view.
+The camera looks along −Z with +Y up. Set `[camera].projection` to `"orthographic"` (`"o"`) or `"perspective"` (`"p"`). With zero translation and `zoom = 1`, the initial view fits the enclosing sphere of the visible geometry at any rotation. `zoom` magnifies this view.
 
 Use `Scene.reset_view()` to restore the initial view. `Scene.fit_view()` fits the current rotation. Omit the selector to fit all visible geometry, including the cell outline. A later rotation can move geometry outside the fitted frame. Pass `config` to either method to write the new translation and zoom back for saving.
 

@@ -110,17 +110,16 @@ def _fit_view(scene, selector):
     if np.all(lower <= upper):
         return tuple((lower + upper) / 2), 1.0
     if perspective:
-        # Find the narrowest frustum whose horizontal and vertical pan intervals overlap.
-        small, large = 0.0, initial_extent
+        # Center each projected axis at its own tightest extent.
+        small, large = np.zeros(2), np.full(2, initial_extent)
         for _ in range(40):
             middle = (small + large) / 2
             lower, upper = pan_limits(middle)
-            if np.all(lower <= upper):
-                large = middle
-            else:
-                small = middle
-        extent = large
-        lower, upper = pan_limits(extent)
+            fits = lower <= upper
+            small = np.where(fits, small, middle)
+            large = np.where(fits, middle, large)
+        lower, upper = pan_limits(large)
+        extent = max(large)
     else:
         extent = max((lower - upper) / (2 * aspect_xy))
     return tuple((lower + upper) / 2), initial_extent / (extent * _MARGIN)

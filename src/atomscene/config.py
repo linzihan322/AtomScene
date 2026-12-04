@@ -195,11 +195,16 @@ class CameraConfig(_Config):
     """Camera looking along world −Z with +Y up.
 
     Attributes:
-        projection: Orthographic (also `o`) or perspective projection.
+        projection: Orthographic (`o`) or perspective (`p`) projection.
         zoom: Magnification relative to the initial view.
     """
 
-    projection: Literal["orthographic", "o", "perspective"] = "orthographic"
+    projection: Annotated[
+        Literal["orthographic", "o", "perspective", "p"],
+        AfterValidator(
+            lambda value: {"o": "orthographic", "p": "perspective"}.get(value, value)
+        ),
+    ] = "orthographic"
     zoom: Positive = 1
 
 
