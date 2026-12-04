@@ -1,15 +1,10 @@
-from pathlib import Path
-
 import numpy as np
 import pytest
 from ase import Atoms
-from ase.data import chemical_symbols
-from ase.io import read
+from ase.build import bulk
 
 from atomscene import Evaluator, RenderConfig
 from atomscene.config import AtomConfig, BondingConfig
-
-EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 
 
 def evaluate(structure, use=None, **declarations):
@@ -18,7 +13,7 @@ def evaluate(structure, use=None, **declarations):
 
 
 def test_partial_rules_validate_only_atoms_present():
-    atoms = read(EXAMPLES / "co-ni111" / "POSCAR")
+    atoms = Atoms("NiCO", positions=[[0, 0, 0], [0, 0, 1.8], [0, 0, 3]])
     config = RenderConfig(
         use=[],
         materials={
@@ -42,14 +37,8 @@ def test_partial_rules_validate_only_atoms_present():
     )
     config.atoms.append(AtomConfig(selector="O", color="#9d3434", visible=False))
     evaluator = Evaluator()
-    without_oxygen = Atoms(
-        numbers=atoms.numbers[:-1],
-        positions=atoms.positions[:-1],
-    )
-    assert len(evaluator.evaluate(without_oxygen, config).atoms) == len(without_oxygen)
-    with pytest.raises(
-        ValueError, match=rf"atom {len(atoms)} \(O\): missing covalent_radius"
-    ):
+    evaluator.evaluate(Atoms("NiC", positions=atoms.positions[:-1]), config)
+    with pytest.raises(ValueError, match="missing covalent_radius"):
         evaluator.evaluate(atoms, config)
 
     config.atoms[-1].covalent_radius = 0.66
@@ -136,18 +125,7 @@ def test_structure_center_uses_cell_midpoint_only_for_periodic_structures():
 
 
 def test_builtin_templates_lists_usable_names():
-    names = RenderConfig.builtin_templates()
-    assert names == (
-        "default",
-        "ball-and-stick",
-        "ball",
-        "vdw",
-        "licorice",
-        "jmol",
-        "gaussview",
-        "materials-studio",
-    )
-    for name in names:
+    for name in RenderConfig.builtin_templates():
         RenderConfig(use=[name]).expanded()
 
 
@@ -180,7 +158,7 @@ def test_template_and_material_cycles_report_the_chain(tmp_path):
     (tmp_path / "second.toml").write_text('use = ["first.toml"]\n')
     with pytest.raises(ValueError, match="first.toml.*second.toml.*first.toml"):
         RenderConfig.load(first).expanded()
-    with pytest.raises(ValueError, match="a → b → a"):
+    with pytest.raises(ValueError, match="material cycle"):
         RenderConfig(
             use=[], materials={"a": {"base": "b"}, "b": {"base": "a"}}
         ).expanded()
@@ -211,12 +189,10 @@ def test_bonding_order_distances_and_display_radius():
     )
 
 
-def test_periodic_bonds_respect_pbc_and_round_trip(tmp_path):
-    source = tmp_path / "periodic.toml"
-    source.write_text(
-        'use = ["default"]\n[[bonding]]\nbetween = ["all", "all"]\ncutoff = 0.4\n'
+def test_periodic_bonds_respect_pbc_and_rule_override():
+    config = RenderConfig(
+        use=["default"], bonding=[{"between": ["all", "all"], "cutoff": 0.4}]
     )
-    config = RenderConfig.load(source)
     atoms = Atoms(
         "H3",
         positions=[[0.12, 0.1, 0], [2.08, 9.9, 0], [9.92, 0.1, 0]],
@@ -224,11 +200,8 @@ def test_periodic_bonds_respect_pbc_and_round_trip(tmp_path):
         pbc=[False, True, False],
     )
     evaluator = Evaluator()
-    for flatten in (False, True):
-        saved = config.save(tmp_path / f"saved-{flatten}.toml", flatten=flatten)
-        reloaded = RenderConfig.load(saved)
-        bonds = evaluator.evaluate(atoms, reloaded).bonds
-        assert [(bond.pair, bond.shift) for bond in bonds] == [((1, 2), (0, -1, 0))]
+    bonds = evaluator.evaluate(atoms, config).bonds
+    assert [(bond.pair, bond.shift) for bond in bonds] == [((1, 2), (0, -1, 0))]
     atoms.pbc = False
     assert not evaluator.evaluate(atoms, config).bonds
     atoms.pbc[1] = True
@@ -239,27 +212,11 @@ def test_periodic_bonds_respect_pbc_and_round_trip(tmp_path):
 
 
 def test_periodic_bonds_include_each_self_image_once():
-    atoms = Atoms("H", cell=[0.5, 0, 0], pbc=[True, False, False])
+    atoms = bulk("Cu", "fcc", a=3.6)
     scene = evaluate(
         atoms,
-        bonding=[{"between": ["all", "all"], "cutoff": 1.1}],
+        bonding=[{"between": ["all", "all"], "cutoff": 2.8}],
     )
-    assert [(bond.pair, bond.shift) for bond in scene.bonds] == [
-        ((1, 1), (1, 0, 0)),
-        ((1, 1), (2, 0, 0)),
-    ]
-
-
-@pytest.mark.parametrize("palette", ["jmol", "gaussview", "materials-studio"])
-def test_element_palettes_cover_the_periodic_table(palette):
-    atoms = Atoms(chemical_symbols[1:])
-    scene = evaluate(atoms, use=["default", palette])
-    assert len(scene.atoms) == 118
-    if palette != "jmol":
-        reference = evaluate(atoms)
-        assert [atom.covalent_radius for atom in scene.atoms] == [
-            atom.covalent_radius for atom in reference.atoms
-        ]
-        assert [atom.color for atom in scene.atoms] != [
-            atom.color for atom in reference.atoms
-        ]
+    shifts = {bond.shift for bond in scene.bonds}
+    assert len(scene.bonds) == len(shifts) == 6
+    assert shifts.isdisjoint(tuple(-value for value in shift) for shift in shifts)

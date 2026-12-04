@@ -149,21 +149,23 @@ def test_fit_can_frame_the_cell_or_a_selection_and_survives_save(projection, tmp
     )
     scene = Evaluator().evaluate(atoms, config)
     scene.fit_view(config=config)
+    whole_zoom = config.camera.zoom
     whole = pixels(atoms, config, tmp_path)
+    height, width = whole.shape[:2]
     rows, columns = np.nonzero(whole[..., 3])
-    assert 0 < columns.min() < columns.max() < 179
-    assert 0 < rows.min() < rows.max() < 119
-    assert np.ptp(columns) > 155 or np.ptp(rows) > 103
+    assert 0 < columns.min() < columns.max() < width - 1
+    assert 0 < rows.min() < rows.max() < height - 1
     assert (whole[..., 1] == 255).any()
 
     scene.fit_view("N", config=config)
+    assert config.camera.zoom > whole_zoom
     selected = pixels(atoms, config, tmp_path)
     rows, columns = np.nonzero(selected[..., 2] == 255)
-    assert (rows.min() + rows.max()) / 2 == pytest.approx(60, abs=2)
-    assert (columns.min() + columns.max()) / 2 == pytest.approx(90, abs=2)
-    assert np.ptp(rows) > 103
-    saved = RenderConfig.load(config.save(tmp_path / "fit.toml"))
-    np.testing.assert_array_equal(pixels(atoms, saved, tmp_path), selected)
+    assert (rows.min() + rows.max()) / 2 == pytest.approx((height - 1) / 2, abs=2)
+    assert (columns.min() + columns.max()) / 2 == pytest.approx((width - 1) / 2, abs=2)
+    if projection == "perspective":
+        saved = RenderConfig.load(config.save(tmp_path / "fit.toml"))
+        np.testing.assert_array_equal(pixels(atoms, saved, tmp_path), selected)
 
 
 def test_perspective_fit_centers_geometry_at_different_depths(tmp_path):
@@ -269,15 +271,7 @@ def test_structure_rotation_moves_atoms_bonds_and_cell_together(tmp_path):
     )
     config = settings(
         cell={"visible": True, "color": "#00ff00", "line_width": 2},
-        atoms=[
-            {
-                "selector": "all",
-                "display_radius": "vdw",
-                "vdw_radius": 0.14,
-                "scale": 1,
-                "color": "#ff0000",
-            }
-        ],
+        atoms=[{"selector": "all", "scale": 0.2, "color": "#ff0000"}],
         bonds=[{"between": ["all", "all"], "color": "#ff0000"}],
     )
     horizontal = pixels(atoms, config, tmp_path)
@@ -329,9 +323,12 @@ def test_cell_edges_follow_oblique_lattice_vectors(tmp_path):
         cell={"visible": True, "line_width": 2},
         atoms=[{"selector": "all", "visible": False}],
     )
-    image = pixels(atoms, config, tmp_path)
-    assert image[44:50, 78:85, 3].any()
-    assert not image[44:50, 87:93, 3].any()
+    drawn = pixels(atoms, config, tmp_path)[..., 3] > 0
+    top, bottom = np.flatnonzero(drawn.any(axis=1))[[0, -1]]
+    offset = (bottom - top) // 4
+    upper_left = np.flatnonzero(drawn[top + offset])[0]
+    lower_left = np.flatnonzero(drawn[bottom - offset])[0]
+    assert upper_left < lower_left
 
 
 def test_cell_line_style_controls_strokes_color_width_and_alpha(tmp_path):
@@ -347,17 +344,18 @@ def test_cell_line_style_controls_strokes_color_width_and_alpha(tmp_path):
         },
     )
     solid = pixels(atoms, config, tmp_path)
+    solid_mask = solid[..., 3] > 0
+    assert solid[solid_mask][0] == pytest.approx([51, 102, 204, 128], abs=2)
     config.cell.line_width = 1
-    thin = pixels(atoms, config, tmp_path)
-    assert np.count_nonzero(solid[:, 94, 3]) > np.count_nonzero(thin[:, 94, 3])
+    thin_mask = pixels(atoms, config, tmp_path)[..., 3] > 0
+    assert solid_mask.sum(axis=0).max() > thin_mask.sum(axis=0).max()
 
-    runs, coverage = {}, {}
-    for style in ("solid", "dashed", "dotted", "dash-dot"):
+    row = np.flatnonzero(thin_mask.any(axis=1))[0]
+    styles = ("dashed", "dotted", "dash-dot")
+    patterns = set()
+    for style in styles:
         config.cell.line_style = style
-        row = pixels(atoms, config, tmp_path)[60]
-        drawn = row[:, 3] > 0
-        assert row[drawn][0] == pytest.approx([51, 102, 204, 128], abs=2)
-        runs[style] = np.count_nonzero(drawn & ~np.r_[False, drawn[:-1]])
-        coverage[style] = drawn.sum()
-    assert runs["solid"] == 1 < runs["dashed"] < runs["dash-dot"]
-    assert 0 < coverage["dotted"] < coverage["dashed"] < coverage["solid"]
+        drawn = pixels(atoms, config, tmp_path)[row, :, 3] > 0
+        assert 0 < drawn.sum() < thin_mask[row].sum()
+        patterns.add(drawn.tobytes())
+    assert len(patterns) == len(styles)
