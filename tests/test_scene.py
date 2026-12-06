@@ -1,3 +1,5 @@
+import tomllib
+
 import numpy as np
 import pytest
 from ase import Atoms
@@ -8,14 +10,14 @@ from atomscene.config import AtomConfig, BondingConfig
 
 
 def evaluate(structure, use=None, **declarations):
-    config = RenderConfig(use=["default"] if use is None else use, **declarations)
+    config = RenderConfig(**declarations)
+    config.use(*(["default"] if use is None else use))
     return Evaluator().evaluate(structure, config)
 
 
 def test_partial_rules_validate_only_atoms_present():
     atoms = Atoms("NiCO", positions=[[0, 0, 0], [0, 0, 1.8], [0, 0, 3]])
     config = RenderConfig(
-        use=[],
         materials={
             "plain": {
                 "ambient": 1,
@@ -49,16 +51,19 @@ def test_partial_rules_validate_only_atoms_present():
         "#9d3434",
         False,
     )
+    config.atoms[-1].material = "missing"
+    with pytest.raises(ValueError, match=r"atoms\[2\].material: unknown material"):
+        evaluator.evaluate(atoms, config)
 
 
 def test_disabled_declarations_and_undrawn_materials_are_validated():
     with pytest.raises(ValueError, match="selector"):
-        RenderConfig(use=[], atoms=[{"selector": "index 0", "enabled": False}])
+        RenderConfig(atoms=[{"selector": "index 0", "enabled": False}])
+    config = RenderConfig(
+        atoms=[{"selector": "O", "enabled": False, "material": "missing"}],
+    )
     with pytest.raises(ValueError, match="unknown material"):
-        RenderConfig(
-            use=["default"],
-            atoms=[{"selector": "O", "enabled": False, "material": "missing"}],
-        ).expanded()
+        config.use("default")
     with pytest.raises(ValueError, match="atom 1 .*incomplete material"):
         evaluate(
             Atoms("O"),
@@ -75,44 +80,118 @@ def test_disabled_declarations_and_undrawn_materials_are_validated():
         )
 
 
-def test_nested_templates_can_move_or_flatten(tmp_path):
+def test_shared_templates_apply_once_and_preserve_saved_references(tmp_path):
     source = tmp_path / "source"
     source.mkdir()
-    (source / "color.toml").write_text(
-        'use = []\n[[atoms]]\nselector = "O"\ncolor = "#115599"\n'
+    (source / "B.toml").write_text(
+        '[[atoms]]\nselector = "O"\ncolor = "#115599"\nscale = 0.6\n'
+        'material = "figure"\n'
     )
-    (source / "view").write_text(
-        'use = ["default", "color.toml"]\n[camera]\nzoom = 1.5\n'
-        '[materials.figure]\nbase = "matte"\nspecular = 0.15\n'
+    (source / "C.toml").write_text(
+        'use = ["default", "D.toml"]\n[camera]\nzoom = 1.5\n'
     )
-    local = source / "figure.toml"
+    (source / "D.toml").write_text(
+        '[[atoms]]\nselector = "O"\nscale = 0.8\n'
+        '[camera]\nzoom = 1.2\n[materials.figure]\nbase = "matte"\nspecular = 0.15\n'
+    )
+    local = source / "A.toml"
     local.write_text(
-        'use = ["view"]\n[[atoms]]\nselector = "O"\n'
+        'use = ["default", "B.toml", "C.toml", "./C.toml", "C.toml"]\n'
+        '[[atoms]]\nselector = "O"\n'
         'material = { base = "figure", opacity = 0.4 }\n'
         '[[atoms]]\nselector = "O"\ncolor = "#ff0000"\nenabled = false\n'
     )
     config = RenderConfig.load(local)
+    atoms = Atoms("O")
+    evaluator = Evaluator()
+    assert evaluator.evaluate(atoms, config).camera.zoom == 1.5
     config.camera.zoom = 1
     config.output.width = 480
     config.transform.translation = np.array([1, 2])
-    atoms = Atoms("O")
-    expected = Evaluator().evaluate(atoms, config)
-    assert expected.atoms[0].color == "#115599"
-    assert expected.atoms[0].material.opacity == 0.4
-    assert expected.atoms[0].material.specular == 0.15
+    expected = evaluator.evaluate(atoms, config)
+    oxygen = expected.atoms[0]
+    assert oxygen.color == "#115599"
+    assert oxygen.draw_radius == pytest.approx(0.8 * oxygen.covalent_radius)
+    assert oxygen.material.opacity == 0.4
+    assert oxygen.material.specular == 0.15
     assert expected.camera.zoom == 1
     assert expected.output.width == 480
     assert expected.transform.translation == (1, 2)
-    for flatten in (False, True):
-        target = config.save(tmp_path / f"{flatten}.toml", flatten=flatten)
+    references = tomllib.loads(local.read_text())["use"]
+    saved_elsewhere = config.save(tmp_path / "copy.toml")
+    assert tomllib.loads(saved_elsewhere.read_text())["use"] == references
+    saved_local = config.save(source / "copy.toml")
+    flattened = config.save(tmp_path / "flattened.toml", flatten=True)
+    for target, expected_references in ((saved_local, references), (flattened, [])):
         saved = RenderConfig.load(target)
         assert not saved.atoms[-1].enabled
-        assert saved.use == ([] if flatten else ["source/view"])
-        actual = Evaluator().evaluate(atoms, saved)
+        assert tomllib.loads(target.read_text())["use"] == expected_references
+        actual = evaluator.evaluate(atoms, saved)
         assert actual.atoms == expected.atoms
         assert actual.camera == expected.camera
         assert actual.transform == expected.transform
         assert actual.output == expected.output
+
+
+def test_refresh_applies_file_changes_only_after_success(tmp_path, monkeypatch):
+    template = tmp_path / "colors.toml"
+
+    def set_color(color):
+        template.write_text(f'[[atoms]]\nselector = "O"\ncolor = "{color}"\n')
+
+    set_color("#115599")
+    config = RenderConfig()
+    monkeypatch.chdir(tmp_path)
+    config.use("default", "colors.toml")
+    destination = tmp_path / "output"
+    destination.mkdir()
+    monkeypatch.chdir(destination)
+    config.camera.zoom = 1.3
+    set_color("invalid")
+    with pytest.raises(ValueError, match=r"colors.toml[\s\S]*atoms\.0\.color"):
+        config.refresh_templates()
+    with pytest.raises(ValueError, match=r"use\[0\].*missing.toml"):
+        config.use(str(tmp_path / "missing.toml"))
+
+    set_color("#225588")
+    evaluator = Evaluator()
+    atoms = Atoms("O")
+    assert evaluator.evaluate(atoms, config).atoms[0].color == "#115599"
+    config.refresh_templates()
+    scene = evaluator.evaluate(atoms, config)
+    assert scene.atoms[0].color == "#225588"
+    assert scene.camera.zoom == 1.3
+    saved_file = config.save(tmp_path / "scene.toml")
+    assert tomllib.loads(saved_file.read_text())["use"] == ["default", "colors.toml"]
+    saved_config = RenderConfig.load(saved_file)
+    assert evaluator.evaluate(atoms, saved_config).atoms[0].color == "#225588"
+
+    config.use()
+    saved = tomllib.loads(config.save(tmp_path / "local.toml").read_text())
+    assert saved == {"use": [], "camera": {"zoom": 1.3}}
+
+
+@pytest.mark.parametrize(
+    ("declarations", "location"),
+    [
+        ("[camera]\nzoom = @\n", "line 2"),
+        ("[camera]\nzoom = 0\n", "camera.zoom"),
+        ('[materials.figure]\nbase = "absent"\n', "materials.figure.base"),
+    ],
+)
+def test_load_reports_nested_template_error_source(tmp_path, declarations, location):
+    root = tmp_path / "scene.toml"
+    root.write_text('use = ["style.toml"]\n')
+    (tmp_path / "style.toml").write_text('use = ["detail.toml"]\n')
+    (tmp_path / "detail.toml").write_text(declarations)
+
+    with pytest.raises(ValueError) as error:
+        RenderConfig.load(root)
+
+    assert "scene.toml use[0]" in str(error.value)
+    assert "style.toml use[0]" in str(error.value)
+    assert "detail.toml" in str(error.value)
+    assert location in str(error.value)
 
 
 def test_structure_center_uses_cell_midpoint_only_for_periodic_structures():
@@ -125,8 +204,9 @@ def test_structure_center_uses_cell_midpoint_only_for_periodic_structures():
 
 
 def test_builtin_templates_lists_usable_names():
+    config = RenderConfig()
     for name in RenderConfig.builtin_templates():
-        RenderConfig(use=[name]).expanded()
+        config.use(name)
 
 
 def test_covalent_radius_is_numeric_and_display_radius_is_a_source():
@@ -157,11 +237,12 @@ def test_template_and_material_cycles_report_the_chain(tmp_path):
     first.write_text('use = ["second.toml"]\n')
     (tmp_path / "second.toml").write_text('use = ["first.toml"]\n')
     with pytest.raises(ValueError, match="first.toml.*second.toml.*first.toml"):
-        RenderConfig.load(first).expanded()
-    with pytest.raises(ValueError, match="material cycle"):
-        RenderConfig(
-            use=[], materials={"a": {"base": "b"}, "b": {"base": "a"}}
-        ).expanded()
+        RenderConfig.load(first)
+    config = RenderConfig(materials={"a": {"base": "b"}, "b": {"base": "a"}})
+    with pytest.raises(
+        ValueError, match=r"materials.b.base: material cycle: a → b → a"
+    ):
+        config.use()
 
 
 def test_bonding_order_distances_and_display_radius():
@@ -190,9 +271,8 @@ def test_bonding_order_distances_and_display_radius():
 
 
 def test_periodic_bonds_respect_pbc_and_rule_override():
-    config = RenderConfig(
-        use=["default"], bonding=[{"between": ["all", "all"], "cutoff": 0.4}]
-    )
+    config = RenderConfig(bonding=[{"between": ["all", "all"], "cutoff": 0.4}])
+    config.use("default")
     atoms = Atoms(
         "H3",
         positions=[[0.12, 0.1, 0], [2.08, 9.9, 0], [9.92, 0.1, 0]],

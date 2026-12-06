@@ -1,9 +1,12 @@
 """Rendering declarations, template loading, and TOML serialization."""
 
-import os
+from __future__ import annotations
+
 import re
 import tomllib
+from collections.abc import Iterable
 from importlib.resources import files
+from importlib.resources.abc import Traversable
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -20,6 +23,8 @@ from pydantic import (
     StrictBool,
     StrictFloat,
     StringConstraints,
+    TypeAdapter,
+    ValidationError,
     model_validator,
 )
 
@@ -41,6 +46,7 @@ _BUILTIN_TEMPLATES = (
     "gaussview",
     "materials-studio",
 )
+_REFERENCES = TypeAdapter(tuple[Annotated[str, StringConstraints(min_length=1)], ...])
 
 
 def _vector_input(value):
@@ -273,9 +279,8 @@ class OutputConfig(_Config):
 
 
 class RenderConfig(_Config):
-    """Scene declarations shared by Python and TOML."""
+    """Editable local declarations and their loaded rendering templates."""
 
-    use: list[str]
     atoms: list[AtomConfig] = Field(default_factory=list)
     bonding: list[BondingConfig] = Field(default_factory=list)
     bonds: list[BondConfig] = Field(default_factory=list)
@@ -286,7 +291,9 @@ class RenderConfig(_Config):
     lighting: LightingConfig = Field(default_factory=LightingConfig)
     output: OutputConfig = Field(default_factory=OutputConfig)
 
-    _source: Path | None = PrivateAttr(default=None)
+    _reference_directory: Path | None = PrivateAttr(default=None)
+    _references: tuple[str, ...] = PrivateAttr(default=())
+    _uses: dict[str | Path, RenderConfig] = PrivateAttr(default_factory=dict)
 
     @staticmethod
     def builtin_templates() -> tuple[str, ...]:
@@ -294,20 +301,44 @@ class RenderConfig(_Config):
         return _BUILTIN_TEMPLATES
 
     @classmethod
-    def load(cls, source: str | Path) -> "RenderConfig":
-        """Load and validate TOML declarations before template expansion.
+    def load(cls, source: str | Path) -> RenderConfig:
+        """Load a TOML document and validate its template stack.
 
         Args:
-            source: TOML path. Relative template paths resolve beside this file.
+            source: TOML path. Each relative reference resolves beside the
+                document that declares it.
 
         Returns:
-            The declared configuration. Use `expanded()` to resolve templates.
+            The configuration with its local declarations and template links.
         """
         source = Path(source).expanduser().resolve()
-        with source.open("rb") as stream:
-            config = cls.model_validate(tomllib.load(stream))
-        config._source = source
+        config, references = cls._read_document(source, str(source))
+        config._load_templates(references, source=source)
         return config
+
+    def use(self, *references: str) -> None:
+        """Replace the template list and load it immediately.
+
+        Args:
+            *references: Built-in names or paths in application order. Omit
+                all references to clear the list. Relative paths resolve from
+                the loaded file's directory or the configuration's initial
+                template working directory in Python.
+
+        Raises:
+            ValueError: A declaration or reference is invalid. The previous
+                template list remains active.
+        """
+        self._load_templates(_REFERENCES.validate_python(references))
+
+    def refresh_templates(self) -> None:
+        """Reload the current templates while keeping local declarations.
+
+        Raises:
+            ValueError: A declaration or reference is invalid. The previous
+                templates remain active.
+        """
+        self._load_templates(self._references)
 
     def save(self, destination: str | Path, *, flatten: StrictBool = False) -> Path:
         """Save the rendering configuration to TOML.
@@ -320,23 +351,83 @@ class RenderConfig(_Config):
             Path to the saved TOML file.
         """
         destination = Path(destination).expanduser()
-        config = self.expanded() if flatten else self
-        data = config._declarations()
-        directory = self._source.parent if self._source else Path.cwd()
-        data["use"] = []
-        for ref in config.use:
-            if (
-                ref not in _BUILTIN_TEMPLATES
-                and not Path(ref).expanduser().is_absolute()
-            ):
-                ref = os.path.relpath(directory / ref, destination.resolve().parent)
-                if ref in _BUILTIN_TEMPLATES:
-                    ref = f"./{ref}"
-            data["use"].append(ref)
-        ordered = {"use": data.pop("use")}
-        ordered.update((key, value) for key, value in data.items() if value)
-        destination.write_text(tomlkit.dumps(ordered), encoding="utf-8")
+        config = self
+        references = list(self._references)
+        if flatten:
+            config, _ = self._compose()
+            references = []
+        data = {"use": references}
+        data.update(
+            (key, value) for key, value in config._declarations().items() if value
+        )
+        destination.write_text(tomlkit.dumps(data), encoding="utf-8")
         return destination
+
+    @classmethod
+    def _read_document(
+        cls, source: Traversable, location: str
+    ) -> tuple[RenderConfig, tuple[str, ...]]:
+        try:
+            with source.open("rb") as stream:
+                data = tomllib.load(stream)
+        except (OSError, ValueError) as exc:
+            raise ValueError(f"{location}: {exc}") from exc
+        try:
+            references = _REFERENCES.validate_python(data.pop("use", []))
+        except ValidationError as exc:
+            raise ValueError(f"{location} / use: {exc}") from exc
+        try:
+            return cls.model_validate(data), references
+        except ValidationError as exc:
+            raise ValueError(f"{location}: {exc}") from exc
+
+    def _load_templates(
+        self, references: tuple[str, ...], *, source: Path | None = None
+    ) -> None:
+        directory = (
+            source.parent
+            if source is not None
+            else self._reference_directory or Path.cwd()
+        )
+        loaded: dict[str | Path, tuple[str, RenderConfig]] = {}
+        active: set[str | Path] = {source} if source is not None else set()
+
+        def visit(references: tuple[str, ...], directory: Path, location: str) -> None:
+            for index, reference in enumerate(references):
+                reference_location = f"{location} use[{index}]"
+                if reference in _BUILTIN_TEMPLATES:
+                    key = reference
+                    source = _TEMPLATES.joinpath(f"{reference}.toml")
+                    parent = directory
+                else:
+                    try:
+                        key = source = (
+                            directory / Path(reference).expanduser()
+                        ).resolve()
+                    except (OSError, RuntimeError, ValueError) as exc:
+                        raise ValueError(
+                            f"{reference_location}: {reference!r}: {exc}"
+                        ) from exc
+                    parent = source.parent
+                child_location = f"{reference_location} → {key}"
+                if key in active:
+                    raise ValueError(f"{child_location}: template cycle")
+                if key in loaded:
+                    continue
+                config, dependencies = RenderConfig._read_document(
+                    source, child_location
+                )
+                active.add(key)
+                visit(dependencies, parent, child_location)
+                active.remove(key)
+                loaded[key] = child_location, config
+
+        location = str(source) if source is not None else "RenderConfig"
+        visit(references, directory, location)
+        self._compose(loaded.values(), root_location=location)
+        self._reference_directory = directory
+        self._references = references
+        self._uses = {key: config for key, (_, config) in loaded.items()}
 
     def _declarations(self) -> dict:
         def fields(model):
@@ -361,50 +452,45 @@ class RenderConfig(_Config):
             "output": fields(self.output),
         }
 
-    def expanded(self) -> "RenderConfig":
-        """Return a new configuration with templates applied in order.
+    def _compose(
+        self,
+        documents: Iterable[tuple[str | Path, RenderConfig]] | None = None,
+        *,
+        root_location: str = "RenderConfig",
+    ) -> tuple[RenderConfig, dict[str, dict]]:
+        if documents is None:
+            documents = self._uses.items()
+        documents = (*documents, (root_location, self))
+        merged = {"atoms": [], "bonding": [], "bonds": []}
+        base_origins = {}
+        for location, document in documents:
+            data = document._declarations()
+            for section in ("atoms", "bonding", "bonds"):
+                merged[section].extend(data.pop(section))
+            for name, fields in data["materials"].items():
+                if "base" in fields:
+                    base_origins[name] = location
+            _overlay(merged, data)
 
-        Validate material references against the merged definitions.
-        The result has an empty `use` list.
-        """
-        merged = {}
-        _expand(self, merged, [str(self._source)] if self._source else [])
-        config = RenderConfig.model_validate(merged | {"use": []})
-        materials = _resolve_materials(config.materials)
-        for rule in (*config.atoms, *config.bonds):
-            _material_fields(rule.material, materials)
-        return config
-
-
-def _expand(config: RenderConfig, merged: dict, chain: list[str]) -> None:
-    for ref in config.use:
-        builtin = ref in _BUILTIN_TEMPLATES
-        if builtin:
-            source = _TEMPLATES.joinpath(f"{ref}.toml")
-            name = ref
-        else:
-            directory = config._source.parent if config._source else Path.cwd()
-            source = (directory / Path(ref).expanduser()).resolve()
-            name = str(source)
-        if name in chain:
-            raise ValueError(f"template cycle: {' → '.join([*chain, name])}")
-        try:
-            template = (
-                RenderConfig.model_validate(
-                    tomllib.loads(source.read_text(encoding="utf-8"))
-                )
-                if builtin
-                else RenderConfig.load(source)
-            )
-        except FileNotFoundError as exc:
-            raise ValueError(f"unknown template: {name}") from exc
-        _expand(template, merged, [*chain, name])
-
-    declarations = config._declarations()
-    for key in ("atoms", "bonding", "bonds"):
-        if key in declarations:
-            merged.setdefault(key, []).extend(declarations.pop(key))
-    _overlay(merged, declarations)
+        config = RenderConfig.model_validate(merged)
+        materials = _resolve_materials(config.materials, base_origins)
+        for location, document in documents:
+            for section, rules in (
+                ("atoms", document.atoms),
+                ("bonds", document.bonds),
+            ):
+                for index, rule in enumerate(rules):
+                    value = rule.material
+                    inline = isinstance(value, MaterialConfig)
+                    name = value.base if inline else value
+                    if name is not None and name not in materials:
+                        field = f"{section}[{index}].material" + (
+                            ".base" if inline else ""
+                        )
+                        raise ValueError(
+                            f"{location} / {field}: unknown material: {name!r}"
+                        )
+        return config, materials
 
 
 def _overlay(target: dict, declarations: dict) -> None:
@@ -420,28 +506,31 @@ def _material_fields(
 ) -> dict:
     if value is None:
         return {}
-    name = value if isinstance(value, str) else value.base
-    if name is not None and name not in materials:
-        raise ValueError(f"unknown material: {name!r}")
-    inherited = materials[name] if name is not None else {}
     if isinstance(value, str):
-        return inherited
+        return materials[value]
+    inherited = materials[value.base] if value.base is not None else {}
     return inherited | value.model_dump(exclude_none=True, exclude={"base"})
 
 
-def _resolve_materials(definitions: dict[str, MaterialConfig]) -> dict[str, dict]:
+def _resolve_materials(
+    definitions: dict[str, MaterialConfig], origins: dict[str, str | Path]
+) -> dict[str, dict]:
     resolved: dict[str, dict] = {}
 
     def resolve(name: str, chain: list[str]) -> None:
         if name in resolved:
             return
-        if name in chain:
-            raise ValueError(f"material cycle: {' → '.join([*chain, name])}")
-        if name not in definitions:
-            raise ValueError(f"unknown material: {name!r}")
         definition = definitions[name]
-        if definition.base is not None:
-            resolve(definition.base, [*chain, name])
+        base = definition.base
+        if base is not None:
+            location = f"{origins[name]} / materials.{name}.base"
+            if base in chain or base == name:
+                raise ValueError(
+                    f"{location}: material cycle: {' → '.join([*chain, name, base])}"
+                )
+            if base not in definitions:
+                raise ValueError(f"{location}: unknown material: {base!r}")
+            resolve(base, [*chain, name])
         resolved[name] = _material_fields(definition, resolved)
 
     for name in definitions:

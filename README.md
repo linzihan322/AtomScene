@@ -63,7 +63,9 @@ transparent = true
 
 List built-in names or TOML paths in `use`. Paths are relative to the file that declares them. The `default` template supplies both radius tables and the named materials. Append `gaussview` or `materials-studio` to replace the default Jmol colors. Append `ball`, `vdw`, or `licorice` to change the drawing style. For van der Waals spheres with hidden bonds, use `use = ["default", "vdw"]`. Python can list the public names in functional order with `RenderConfig.builtin_templates()`.
 
-Use `use = []` to declare all atom and bond styles yourself. Saving with `flatten=True` combines the templates in one TOML file. Later rules override the fields they set. Use `enabled = false` to skip a rule or `visible = false` to hide its matching geometry. Hidden atoms can still participate in bonds.
+Dependencies apply before their referring template, and shared templates apply once at their first position. Local declarations apply last. Later rules override the fields they set. Use `enabled = false` to skip a rule or `visible = false` to hide its matching geometry. Hidden atoms can still participate in bonds.
+
+In Python, call `config.use("default", "vdw")` to replace the template list. Call `config.use()` or set `use = []` in TOML to use only local declarations. Templates are loaded by `RenderConfig.load()` or `config.use()`. Call `config.refresh_templates()` to pick up edits to template files. Saving writes the original `use` entries. When loaded, relative entries resolve from the saved file's directory. Use `flatten=True` to export a standalone TOML file based on the loaded templates.
 
 ### Atoms and bonds
 
@@ -125,7 +127,8 @@ from ase.io import read
 from atomscene import Evaluator, RenderConfig, render
 
 atoms = read("structure.xyz")
-config = RenderConfig(use=["default"])
+config = RenderConfig()
+config.use("default")
 scene = Evaluator().evaluate(atoms, config)
 scene.fit_view("index 1 2", config=config)
 config.save("view.toml")

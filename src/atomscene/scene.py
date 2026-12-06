@@ -17,7 +17,6 @@ from .config import (
     RenderConfig,
     TransformConfig,
     _material_fields,
-    _resolve_materials,
 )
 
 
@@ -128,8 +127,7 @@ class Evaluator:
         Raises:
             ValueError: The geometry or resolved configuration is invalid.
         """
-        config = config.expanded()
-        materials = _resolve_materials(config.materials)
+        config, materials = config._compose()
         for name, light in config.lighting.lights.items():
             missing = [
                 field

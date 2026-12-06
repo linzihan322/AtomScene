@@ -9,8 +9,7 @@ from atomscene.cli import app
 
 
 def settings(**changes):
-    return RenderConfig(
-        use=["default"],
+    config = RenderConfig(
         output={
             "width": 180,
             "height": 120,
@@ -19,6 +18,8 @@ def settings(**changes):
         },
         **changes,
     )
+    config.use("default")
+    return config
 
 
 def pixels(atoms, config, tmp_path):

@@ -25,7 +25,8 @@ def render(
     """
     from .renderer import Renderer
 
-    scene = Evaluator().evaluate(
-        atoms, config if config is not None else RenderConfig(use=["default"])
-    )
+    if config is None:
+        config = RenderConfig()
+        config.use("default")
+    scene = Evaluator().evaluate(atoms, config)
     return Renderer().render(scene, output)
