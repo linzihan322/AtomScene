@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import re
 import tomllib
+from collections import deque
 from collections.abc import Iterable
+from graphlib import CycleError, TopologicalSorter
 from importlib.resources import files
 from importlib.resources.abc import Traversable
+from itertools import pairwise
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -389,45 +392,58 @@ class RenderConfig(_Config):
             if source is not None
             else self._reference_directory or Path.cwd()
         )
+        root_location = str(source) if source is not None else "RenderConfig"
+        pending = deque([(source, directory, root_location, references)])
         loaded: dict[str | Path, tuple[str, RenderConfig]] = {}
-        active: set[str | Path] = {source} if source is not None else set()
+        graph: dict[str | Path | None, dict[str | Path, int]] = {}
 
-        def visit(references: tuple[str, ...], directory: Path, location: str) -> None:
-            for index, reference in enumerate(references):
+        while pending:
+            referrer, base, location, dependencies = pending.popleft()
+            edges = graph[referrer] = {}
+            for index in range(len(dependencies) - 1, -1, -1):
+                reference = dependencies[index]
                 reference_location = f"{location} use[{index}]"
                 if reference in _BUILTIN_TEMPLATES:
                     key = reference
-                    source = _TEMPLATES.joinpath(f"{reference}.toml")
-                    parent = directory
+                    template_source = _TEMPLATES.joinpath(f"{reference}.toml")
+                    template_directory = base
                 else:
                     try:
-                        key = source = (
-                            directory / Path(reference).expanduser()
+                        key = template_source = (
+                            base / Path(reference).expanduser()
                         ).resolve()
                     except (OSError, RuntimeError, ValueError) as exc:
                         raise ValueError(
                             f"{reference_location}: {reference!r}: {exc}"
                         ) from exc
-                    parent = source.parent
-                child_location = f"{reference_location} → {key}"
-                if key in active:
-                    raise ValueError(f"{child_location}: template cycle")
-                if key in loaded:
+                    template_directory = template_source.parent
+                edges.setdefault(key, index)
+                if key == source or key in loaded:
                     continue
-                config, dependencies = RenderConfig._read_document(
-                    source, child_location
+                child_location = f"{reference_location} → {key}"
+                config, children = RenderConfig._read_document(
+                    template_source, child_location
                 )
-                active.add(key)
-                visit(dependencies, parent, child_location)
-                active.remove(key)
                 loaded[key] = child_location, config
+                if children:
+                    pending.append((key, template_directory, child_location, children))
 
-        location = str(source) if source is not None else "RenderConfig"
-        visit(references, directory, location)
-        self._compose(loaded.values(), root_location=location)
+        try:
+            TopologicalSorter(graph).prepare()
+        except CycleError as exc:
+            cycle = list(reversed(exc.args[1]))
+            first = cycle[0]
+            origin = root_location if first == source else loaded[first][0]
+            chain = "".join(
+                f" use[{graph[parent][child]}] → {child}"
+                for parent, child in pairwise(cycle)
+            )
+            raise ValueError(f"{origin}{chain}: template cycle") from exc
+
+        self._compose(reversed(loaded.values()), root_location=root_location)
         self._reference_directory = directory
         self._references = references
-        self._uses = {key: config for key, (_, config) in loaded.items()}
+        self._uses = {key: config for key, (_, config) in reversed(loaded.items())}
 
     def _declarations(self) -> dict:
         def fields(model):

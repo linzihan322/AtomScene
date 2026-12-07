@@ -93,6 +93,7 @@ def test_shared_templates_apply_once_and_preserve_saved_references(tmp_path):
     (source / "D.toml").write_text(
         '[[atoms]]\nselector = "O"\nscale = 0.8\n'
         '[camera]\nzoom = 1.2\n[materials.figure]\nbase = "matte"\nspecular = 0.15\n'
+        "[lighting.lights.key]\nintensity = 0.42\n"
     )
     local = source / "A.toml"
     local.write_text(
@@ -111,9 +112,14 @@ def test_shared_templates_apply_once_and_preserve_saved_references(tmp_path):
     expected = evaluator.evaluate(atoms, config)
     oxygen = expected.atoms[0]
     assert oxygen.color == "#115599"
-    assert oxygen.draw_radius == pytest.approx(0.8 * oxygen.covalent_radius)
+    assert oxygen.draw_radius == pytest.approx(0.6 * oxygen.covalent_radius)
     assert oxygen.material.opacity == 0.4
     assert oxygen.material.specular == 0.15
+    default = evaluate(atoms)
+    assert (
+        expected.lighting.lights["key"].intensity
+        == default.lighting.lights["key"].intensity
+    )
     assert expected.camera.zoom == 1
     assert expected.output.width == 480
     assert expected.transform.translation == (1, 2)
@@ -131,6 +137,13 @@ def test_shared_templates_apply_once_and_preserve_saved_references(tmp_path):
         assert actual.camera == expected.camera
         assert actual.transform == expected.transform
         assert actual.output == expected.output
+
+    config = RenderConfig.load(local)
+    config.use("default", "D.toml", "B.toml", "C.toml")
+    promoted = evaluator.evaluate(atoms, config)
+    assert promoted.lighting.lights["key"].intensity == 0.42
+    assert promoted.atoms[0].draw_radius == oxygen.draw_radius
+    assert promoted.camera.zoom == 1.5
 
 
 def test_refresh_applies_file_changes_only_after_success(tmp_path, monkeypatch):
@@ -169,6 +182,17 @@ def test_refresh_applies_file_changes_only_after_success(tmp_path, monkeypatch):
     config.use()
     saved = tomllib.loads(config.save(tmp_path / "local.toml").read_text())
     assert saved == {"use": [], "camera": {"zoom": 1.3}}
+
+
+def test_explicit_palette_takes_precedence_over_earlier_indirect_use(tmp_path):
+    source = tmp_path / "scene.toml"
+    source.write_text('use = ["default", "gaussview", "jmol"]\n')
+    atoms = Atoms("O")
+
+    scene = Evaluator().evaluate(atoms, RenderConfig.load(source))
+    jmol = evaluate(atoms, use=["default", "jmol"])
+
+    assert scene.atoms[0].color == jmol.atoms[0].color
 
 
 @pytest.mark.parametrize(
@@ -238,6 +262,14 @@ def test_template_and_material_cycles_report_the_chain(tmp_path):
     (tmp_path / "second.toml").write_text('use = ["first.toml"]\n')
     with pytest.raises(ValueError, match="first.toml.*second.toml.*first.toml"):
         RenderConfig.load(first)
+
+    root = tmp_path / "root.toml"
+    root.write_text('use = ["first.toml", "second.toml"]\n')
+    with pytest.raises(ValueError, match="template cycle") as error:
+        RenderConfig.load(root)
+    assert "first.toml use[0]" in str(error.value)
+    assert "second.toml use[0]" in str(error.value)
+
     config = RenderConfig(materials={"a": {"base": "b"}, "b": {"base": "a"}})
     with pytest.raises(
         ValueError, match=r"materials.b.base: material cycle: a → b → a"
