@@ -5,10 +5,8 @@ from __future__ import annotations
 import re
 import tomllib
 from collections import deque
-from collections.abc import Iterable
 from graphlib import CycleError, TopologicalSorter
 from importlib.resources import files
-from importlib.resources.abc import Traversable
 from itertools import pairwise
 from pathlib import Path
 from typing import Annotated, Literal
@@ -80,6 +78,39 @@ Projection = Annotated[
         lambda value: {"o": "orthographic", "p": "perspective"}.get(value, value)
     ),
 ]
+
+
+_Source = str | Path | None
+_Chain = tuple[tuple[_Source, int], ...]
+
+
+class ConfigError(ValueError):
+    """Invalid configuration or template reference.
+
+    Attributes:
+        source: File path, built-in name, or None for an in-memory root.
+        field: First failing field path with zero-based indices, empty for document errors.
+        chain: Parent sources and their zero-based use indices, from the root.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        source: _Source = None,
+        field: tuple[str | int, ...] = (),
+        chain: _Chain = (),
+    ):
+        self.source = source
+        self.field = field
+        self.chain = chain
+        location = "".join(
+            f"{parent or 'RenderConfig'} use[{index}] → " for parent, index in chain
+        )
+        location += str(source or "RenderConfig")
+        if field:
+            location += " / " + ".".join(map(str, field))
+        super().__init__(f"{location}: {message}")
 
 
 class _Config(BaseModel):
@@ -296,9 +327,11 @@ class RenderConfig(_Config):
     lighting: LightingConfig = Field(default_factory=LightingConfig)
     output: OutputConfig = Field(default_factory=OutputConfig)
 
+    _source: _Source = PrivateAttr(default=None)
+    _chain: _Chain = PrivateAttr(default=())
     _reference_directory: Path | None = PrivateAttr(default=None)
     _references: tuple[str, ...] = PrivateAttr(default=())
-    _uses: dict[str | Path, RenderConfig] = PrivateAttr(default_factory=dict)
+    _uses: tuple[RenderConfig, ...] = PrivateAttr(default=())
 
     @property
     def uses(self) -> list[str]:
@@ -320,10 +353,18 @@ class RenderConfig(_Config):
 
         Returns:
             The configuration with its local declarations and template links.
+
+        Raises:
+            ConfigError: The document or a referenced template is invalid.
         """
-        source = Path(source).expanduser().resolve()
-        config, references = cls._read_document(source, str(source))
-        config._load_templates(references, source=source)
+        source = Path(source)
+        try:
+            source = source.expanduser().resolve()
+        except (OSError, RuntimeError, ValueError) as exc:
+            raise ConfigError(str(exc), source=source) from exc
+        config, references = cls._read_document(source)
+        config._reference_directory = source.parent
+        config._load_templates(references)
         return config
 
     def use(self, *references: str) -> None:
@@ -336,16 +377,16 @@ class RenderConfig(_Config):
                 template working directory in Python.
 
         Raises:
-            ValueError: A declaration or reference is invalid. The previous
+            ConfigError: A declaration or reference is invalid. The previous
                 template list remains active.
         """
-        self._load_templates(_REFERENCES.validate_python(references))
+        self._load_templates(self._validate_references(references, self._source, ()))
 
     def refresh_templates(self) -> None:
         """Reload the current templates while keeping local declarations.
 
         Raises:
-            ValueError: A declaration or reference is invalid. The previous
+            ConfigError: A declaration or reference is invalid. The previous
                 templates remain active.
         """
         self._load_templates(self._references)
@@ -373,84 +414,96 @@ class RenderConfig(_Config):
         destination.write_text(tomlkit.dumps(data), encoding="utf-8")
         return destination
 
+    @staticmethod
+    def _validate_references(values, source, chain):
+        try:
+            return _REFERENCES.validate_python(values)
+        except ValidationError as exc:
+            raise ConfigError(
+                str(exc),
+                source=source,
+                chain=chain,
+                field=("use", *exc.errors()[0]["loc"]),
+            ) from exc
+
     @classmethod
     def _read_document(
-        cls, source: Traversable, location: str
+        cls, source: str | Path, chain: _Chain = ()
     ) -> tuple[RenderConfig, tuple[str, ...]]:
+        file = (
+            source
+            if isinstance(source, Path)
+            else _TEMPLATES.joinpath(f"{source}.toml")
+        )
         try:
-            with source.open("rb") as stream:
+            with file.open("rb") as stream:
                 data = tomllib.load(stream)
         except (OSError, ValueError) as exc:
-            raise ValueError(f"{location}: {exc}") from exc
+            raise ConfigError(str(exc), source=source, chain=chain) from exc
+        references = cls._validate_references(data.pop("use", []), source, chain)
         try:
-            references = _REFERENCES.validate_python(data.pop("use", []))
+            config = cls.model_validate(data)
         except ValidationError as exc:
-            raise ValueError(f"{location} / use: {exc}") from exc
-        try:
-            return cls.model_validate(data), references
-        except ValidationError as exc:
-            raise ValueError(f"{location}: {exc}") from exc
+            raise ConfigError(
+                str(exc), source=source, chain=chain, field=exc.errors()[0]["loc"]
+            ) from exc
+        config._source = source
+        config._chain = chain
+        return config, references
 
-    def _load_templates(
-        self, references: tuple[str, ...], *, source: Path | None = None
-    ) -> None:
-        directory = (
-            source.parent
-            if source is not None
-            else self._reference_directory or Path.cwd()
-        )
-        root_location = str(source) if source is not None else "RenderConfig"
-        pending = deque([(source, directory, root_location, references)])
-        loaded: dict[str | Path, tuple[str, RenderConfig]] = {}
+    def _load_templates(self, references: tuple[str, ...]) -> None:
+        directory = self._reference_directory or Path.cwd()
+        pending = deque([(self, directory, references)])
+        loaded: dict[str | Path, RenderConfig] = {}
         graph: dict[str | Path | None, dict[str | Path, int]] = {}
 
         while pending:
-            referrer, base, location, dependencies = pending.popleft()
+            document, base, dependencies = pending.popleft()
+            referrer = document._source
             edges = graph[referrer] = {}
             for index in range(len(dependencies) - 1, -1, -1):
                 reference = dependencies[index]
-                reference_location = f"{location} use[{index}]"
                 if reference in _BUILTIN_TEMPLATES:
                     key = reference
-                    template_source = _TEMPLATES.joinpath(f"{reference}.toml")
                     template_directory = base
                 else:
                     try:
-                        key = template_source = (
-                            base / Path(reference).expanduser()
-                        ).resolve()
+                        key = (base / Path(reference).expanduser()).resolve()
                     except (OSError, RuntimeError, ValueError) as exc:
-                        raise ValueError(
-                            f"{reference_location}: {reference!r}: {exc}"
+                        raise ConfigError(
+                            f"{reference!r}: {exc}",
+                            source=referrer,
+                            chain=document._chain,
+                            field=("use", index),
                         ) from exc
-                    template_directory = template_source.parent
+                    template_directory = key.parent
                 edges.setdefault(key, index)
-                if key == source or key in loaded:
+                if key == self._source or key in loaded:
                     continue
-                child_location = f"{reference_location} → {key}"
-                config, children = RenderConfig._read_document(
-                    template_source, child_location
-                )
-                loaded[key] = child_location, config
+                chain = (*document._chain, (referrer, index))
+                config, children = self._read_document(key, chain)
+                loaded[key] = config
                 if children:
-                    pending.append((key, template_directory, child_location, children))
+                    pending.append((config, template_directory, children))
 
         try:
             TopologicalSorter(graph).prepare()
         except CycleError as exc:
             cycle = list(reversed(exc.args[1]))
             first = cycle[0]
-            origin = root_location if first == source else loaded[first][0]
-            chain = "".join(
-                f" use[{graph[parent][child]}] → {child}"
-                for parent, child in pairwise(cycle)
-            )
-            raise ValueError(f"{origin}{chain}: template cycle") from exc
+            origin = self if first == self._source else loaded[first]
+            chain = list(origin._chain)
+            for parent, child in pairwise(cycle):
+                chain.append((parent, graph[parent][child]))
+            raise ConfigError(
+                "template cycle", source=first, chain=tuple(chain)
+            ) from exc
 
-        self._compose(reversed(loaded.values()), root_location=root_location)
+        templates = tuple(reversed(loaded.values()))
+        self._compose(templates)
         self._reference_directory = directory
         self._references = references
-        self._uses = {key: config for key, (_, config) in reversed(loaded.items())}
+        self._uses = templates
 
     def _declarations(self) -> dict:
         def fields(model):
@@ -477,27 +530,25 @@ class RenderConfig(_Config):
 
     def _compose(
         self,
-        documents: Iterable[tuple[str | Path, RenderConfig]] | None = None,
-        *,
-        root_location: str = "RenderConfig",
+        templates: tuple[RenderConfig, ...] | None = None,
     ) -> tuple[RenderConfig, dict[str, dict]]:
-        if documents is None:
-            documents = self._uses.items()
-        documents = (*documents, (root_location, self))
+        if templates is None:
+            templates = self._uses
+        documents = (*templates, self)
         merged = {"atoms": [], "bonding": [], "bonds": []}
         base_origins = {}
-        for location, document in documents:
+        for document in documents:
             data = document._declarations()
             for section in ("atoms", "bonding", "bonds"):
                 merged[section].extend(data.pop(section))
             for name, fields in data["materials"].items():
                 if "base" in fields:
-                    base_origins[name] = location
+                    base_origins[name] = document
             _overlay(merged, data)
 
         config = RenderConfig.model_validate(merged)
         materials = _resolve_materials(config.materials, base_origins)
-        for location, document in documents:
+        for document in documents:
             for section, rules in (
                 ("atoms", document.atoms),
                 ("bonds", document.bonds),
@@ -507,11 +558,14 @@ class RenderConfig(_Config):
                     inline = isinstance(value, MaterialConfig)
                     name = value.base if inline else value
                     if name is not None and name not in materials:
-                        field = f"{section}[{index}].material" + (
-                            ".base" if inline else ""
-                        )
-                        raise ValueError(
-                            f"{location} / {field}: unknown material: {name!r}"
+                        field = (section, index, "material")
+                        if inline:
+                            field += ("base",)
+                        raise ConfigError(
+                            f"unknown material: {name!r}",
+                            source=document._source,
+                            chain=document._chain,
+                            field=field,
                         )
         return config, materials
 
@@ -536,7 +590,7 @@ def _material_fields(
 
 
 def _resolve_materials(
-    definitions: dict[str, MaterialConfig], origins: dict[str, str | Path]
+    definitions: dict[str, MaterialConfig], origins: dict[str, RenderConfig]
 ) -> dict[str, dict]:
     resolved: dict[str, dict] = {}
 
@@ -546,13 +600,19 @@ def _resolve_materials(
         definition = definitions[name]
         base = definition.base
         if base is not None:
-            location = f"{origins[name]} / materials.{name}.base"
-            if base in chain or base == name:
-                raise ValueError(
-                    f"{location}: material cycle: {' → '.join([*chain, name, base])}"
+            if base not in definitions or base in chain or base == name:
+                origin = origins[name]
+                message = (
+                    f"unknown material: {base!r}"
+                    if base not in definitions
+                    else f"material cycle: {' → '.join([*chain, name, base])}"
                 )
-            if base not in definitions:
-                raise ValueError(f"{location}: unknown material: {base!r}")
+                raise ConfigError(
+                    message,
+                    source=origin._source,
+                    chain=origin._chain,
+                    field=("materials", name, "base"),
+                )
             resolve(base, [*chain, name])
         resolved[name] = _material_fields(definition, resolved)
 

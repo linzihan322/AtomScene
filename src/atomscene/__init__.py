@@ -4,10 +4,17 @@ from pathlib import Path
 
 from ase import Atoms
 
-from .config import RenderConfig
-from .scene import Evaluator, Scene
+from .config import ConfigError, RenderConfig
+from .scene import EvaluationError, Evaluator, Scene
 
-__all__ = ["Evaluator", "RenderConfig", "Scene", "render"]
+__all__ = [
+    "ConfigError",
+    "EvaluationError",
+    "Evaluator",
+    "RenderConfig",
+    "Scene",
+    "render",
+]
 
 
 def render(

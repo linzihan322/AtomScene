@@ -20,6 +20,30 @@ from .config import (
 )
 
 
+class EvaluationError(ValueError):
+    """Invalid structure or incomplete rendering settings.
+
+    Attributes:
+        atoms: One-based indices of affected atoms.
+        bonds: Each entry is (first, second, shift) with one-based indices
+            and the integer cell offset of the second atom.
+        fields: Missing settings or style fields, if applicable.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        atoms: tuple[int, ...] = (),
+        bonds: tuple[tuple[int, int, tuple[int, int, int]], ...] = (),
+        fields: tuple[str, ...] = (),
+    ):
+        self.atoms = atoms
+        self.bonds = bonds
+        self.fields = fields
+        super().__init__(message)
+
+
 @dataclass(slots=True)
 class AtomStyle:
     """Resolved appearance of an atom, with all radii in Å."""
@@ -125,7 +149,8 @@ class Evaluator:
             The evaluated scene, including hidden atoms and bonds.
 
         Raises:
-            ValueError: The geometry or resolved configuration is invalid.
+            ConfigError: Material references are invalid.
+            EvaluationError: The structure is invalid or rendering settings are incomplete.
         """
         config, materials = config._compose()
         _validate_settings(config, atoms.cell.any())
@@ -153,11 +178,13 @@ class Evaluator:
                 required += ("scale",)
             if style.get("display_radius") == "vdw":
                 required += ("vdw_radius",)
-            _require(style, required, f"atom {index + 1} ({element})")
+            _require(
+                style, required, f"atom {index + 1} ({element})", atoms=(index + 1,)
+            )
 
         positions = atoms.get_positions()
         if not np.isfinite(positions).all() or not np.isfinite(atoms.cell.array).all():
-            raise ValueError("atom positions and cell vectors must be finite")
+            raise EvaluationError("atom positions and cell vectors must be finite")
         covalent_radii = np.array([style["covalent_radius"] for style in atom_styles])
         pairs, shifts = _bond_pairs(
             config.bonding, positions, covalent_radii, selections, atoms.pbc, atoms.cell
@@ -172,10 +199,17 @@ class Evaluator:
         bonds = []
         for pair, shift, style in zip(pairs + 1, shifts, bond_styles, strict=True):
             first, second = map(int, pair)
-            _require(style, ("width", "color", "visible"), f"bond {first}–{second}")
-            bonds.append(
-                BondStyle((first, second), shift=tuple(map(int, shift)), **style)
+            offset = tuple(map(int, shift))
+            label = f"bond {first}–{second}"
+            if any(offset):
+                label += f" (shift {offset})"
+            _require(
+                style,
+                ("width", "color", "visible"),
+                label,
+                bonds=((first, second, offset),),
             )
+            bonds.append(BondStyle((first, second), shift=offset, **style))
 
         bond_widths = np.zeros(len(atoms))
         if bonds:
@@ -201,8 +235,10 @@ class Evaluator:
             if source == "bond":
                 width = bond_widths[index] or isolated_width
                 if width is None:
-                    raise ValueError(
-                        f"atom {index + 1} ({element}): no bond width for display radius"
+                    raise EvaluationError(
+                        f"atom {index + 1} ({element}): no bond width for display radius",
+                        atoms=(index + 1,),
+                        fields=("width",),
                     )
                 draw_radius = width / 2
             else:
@@ -244,9 +280,10 @@ def _validate_settings(config, has_cell):
         if value is None and field != "pattern_length"
     ]
     if missing:
-        raise ValueError(
+        raise EvaluationError(
             f"Missing render settings: {', '.join(missing)}. "
-            'Set them explicitly or add "default" to use.'
+            'Set them explicitly or add "default" to use.',
+            fields=tuple(missing),
         )
 
 
@@ -308,7 +345,7 @@ def _bond_pairs(rules, positions, radii, selections, pbc, cell):
             np.any(pbc & ~present)
             or np.linalg.matrix_rank(cell.array[present]) != present.sum()
         ):
-            raise ValueError(
+            raise EvaluationError(
                 "periodic bonding requires independent cell vectors and a vector for every periodic axis"
             )
         search_cell = cell.complete().array
@@ -375,15 +412,23 @@ def _styles(rules, matches, count, materials, excluded):
     return styles
 
 
-def _require(style, fields, label):
+def _require(style, fields, label, *, atoms=(), bonds=()):
     missing = [field for field in fields if field not in style]
     if missing:
-        raise ValueError(
+        raise EvaluationError(
             f"{label}: missing {', '.join(missing)}. "
-            'Set the fields in a matching rule or add "default" to use.'
+            'Set the fields in a matching rule or add "default" to use.',
+            atoms=atoms,
+            bonds=bonds,
+            fields=tuple(missing),
         )
     try:
         style["material"] = Material.model_validate(style["material"])
     except ValidationError as exc:
-        fields = ", ".join(error["loc"][0] for error in exc.errors())
-        raise ValueError(f"{label}: incomplete material ({fields})") from exc
+        fields = tuple(error["loc"][0] for error in exc.errors())
+        raise EvaluationError(
+            f"{label}: incomplete material ({', '.join(fields)})",
+            atoms=atoms,
+            bonds=bonds,
+            fields=fields,
+        ) from exc

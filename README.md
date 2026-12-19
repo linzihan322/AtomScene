@@ -73,6 +73,8 @@ Saving writes the original references and local declarations. Relative paths res
 
 Partial configurations can be loaded and saved. Evaluation requires complete settings for the scene and every atom and bond, including hidden ones. Cell styling is required only for structures with cell vectors.
 
+In Python, `ConfigError` identifies the source document, field path, and template reference chain through `source`, `field`, and `chain`. Configuration indices start at zero. An `EvaluationError` reports atom indices in `atoms`, `(first, second, shift)` entries in `bonds`, and missing settings in `fields`. Atom indices start at one. The integer cell offset `shift` applies to the second atom and is `(0, 0, 0)` for a direct bond.
+
 ### Atoms and bonds
 
 A selector accepts an element, `all`, or one-based input indices such as `index 1 3 5`.

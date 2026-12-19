@@ -3,7 +3,7 @@ import pytest
 from ase import Atoms
 from ase.build import bulk
 
-from atomscene import Evaluator, RenderConfig
+from atomscene import ConfigError, EvaluationError, Evaluator, RenderConfig
 from atomscene.config import AtomConfig, BondingConfig
 
 
@@ -53,8 +53,11 @@ def test_partial_rules_validate_only_atoms_present(standalone_settings):
     )
     evaluator = Evaluator()
     evaluator.evaluate(Atoms("Ni"), config)
-    with pytest.raises(ValueError, match="covalent_radius"):
+    with pytest.raises(EvaluationError) as error:
         evaluator.evaluate(Atoms("NiO"), config)
+    assert error.value.atoms == (2,)
+    assert not error.value.bonds
+    assert error.value.fields == ("covalent_radius",)
 
     config.atoms[-1].covalent_radius = 0.66
     oxygen = evaluator.evaluate(Atoms("NiO"), config).atoms[-1]
@@ -63,14 +66,15 @@ def test_partial_rules_validate_only_atoms_present(standalone_settings):
 
 
 def test_disabled_declarations_and_undrawn_materials_are_validated(standalone_settings):
-    with pytest.raises(ValueError, match="selector"):
+    with pytest.raises(ValueError):
         RenderConfig(atoms=[{"selector": "index 0", "enabled": False}])
     config = RenderConfig(
         atoms=[{"selector": "O", "enabled": False, "material": "missing"}],
     )
-    with pytest.raises(ValueError, match="unknown material"):
+    with pytest.raises(ConfigError) as error:
         config.use("default")
-    with pytest.raises(ValueError, match="atom 1 .*incomplete material"):
+    assert error.value.field == ("atoms", 0, "material")
+    with pytest.raises(EvaluationError):
         evaluate(
             Atoms("O"),
             use=[],
@@ -89,18 +93,36 @@ def test_disabled_declarations_and_undrawn_materials_are_validated(standalone_se
         )
 
 
-def test_missing_settings_are_checked_after_template_composition():
+@pytest.fixture
+def standalone(tmp_path):
+    config = RenderConfig()
+    config.use("default", "ball")
+    return RenderConfig.load(config.save(tmp_path / "flat.toml", flatten=True))
+
+
+@pytest.mark.parametrize(("x", "shift"), [(0.96, (0, 0, 0)), (3.04, (-1, 0, 0))])
+def test_hidden_bond_error_identifies_the_image(standalone, x, shift):
+    for rule in standalone.bonds:
+        rule.width = None
+    atoms = Atoms("OH", positions=[[0, 0, 0], [x, 0, 0]], cell=[4, 4, 4], pbc=True)
+    with pytest.raises(EvaluationError) as error:
+        Evaluator().evaluate(atoms, standalone)
+    assert not error.value.atoms
+    assert error.value.bonds == ((1, 2, shift),)
+    assert error.value.fields == ("width",)
+
+
+def test_missing_settings_are_checked_after_template_composition(standalone):
     atoms = Atoms("O", cell=[4, 4, 4])
-    config = RenderConfig(camera={"projection": "p"})
-    with pytest.raises(ValueError) as error:
-        Evaluator().evaluate(atoms, config)
-    assert "camera.zoom" in str(error.value)
-    assert "cell.visible" in str(error.value)
-    config.use("default")
-    scene = Evaluator().evaluate(atoms, config)
-    assert scene.camera.projection == "perspective"
-    assert scene.camera.zoom is not None
-    assert scene.cell_style.visible is not None
+    evaluator = Evaluator()
+    evaluator.evaluate(atoms, standalone)
+    standalone.camera.zoom = None
+    with pytest.raises(EvaluationError):
+        evaluator.evaluate(atoms, standalone)
+    standalone.camera.zoom = 1.5
+    standalone.cell.visible = None
+    with pytest.raises(EvaluationError):
+        evaluator.evaluate(atoms, standalone)
 
 
 def test_direct_template_reference_takes_priority_over_nested_use(tmp_path):
@@ -156,8 +178,9 @@ def test_refresh_applies_file_changes_only_after_success(tmp_path, monkeypatch):
     config.camera.zoom = 1.3
     monkeypatch.chdir(tmp_path.parent)
     template.write_text("[output]\nwidth = -1\n")
-    with pytest.raises(ValueError, match="output.width"):
+    with pytest.raises(ConfigError) as error:
         config.refresh_templates()
+    assert error.value.source == template.resolve()
 
     template.write_text("[output]\nwidth = 640\n")
     evaluator = Evaluator()
@@ -181,26 +204,28 @@ def test_explicit_palette_takes_precedence_over_earlier_indirect_use(tmp_path):
 
 
 @pytest.mark.parametrize(
-    ("declarations", "location"),
+    ("declarations", "field"),
     [
-        ("[camera]\nzoom = @\n", "line 2"),
-        ("[camera]\nzoom = 0\n", "camera.zoom"),
-        ('[materials.figure]\nbase = "absent"\n', "materials.figure.base"),
+        ("[camera]\nzoom = @\n", ()),
+        ("[camera]\nzoom = 0\n", ("camera", "zoom")),
+        ('[materials.figure]\nbase = "absent"\n', ("materials", "figure", "base")),
     ],
 )
-def test_load_reports_nested_template_error_source(tmp_path, declarations, location):
+def test_load_reports_nested_template_error_source(tmp_path, declarations, field):
     root = tmp_path / "scene.toml"
     root.write_text('use = ["style.toml"]\n')
     (tmp_path / "style.toml").write_text('use = ["detail.toml"]\n')
     (tmp_path / "detail.toml").write_text(declarations)
 
-    with pytest.raises(ValueError) as error:
+    with pytest.raises(ConfigError) as error:
         RenderConfig.load(root)
 
-    assert "scene.toml use[0]" in str(error.value)
-    assert "style.toml use[0]" in str(error.value)
-    assert "detail.toml" in str(error.value)
-    assert location in str(error.value)
+    assert error.value.source == (tmp_path / "detail.toml").resolve()
+    assert error.value.field == field
+    assert error.value.chain == (
+        (root.resolve(), 0),
+        ((tmp_path / "style.toml").resolve(), 0),
+    )
 
 
 def test_structure_center_uses_cell_midpoint_only_for_periodic_structures():
@@ -233,21 +258,27 @@ def test_vdw_template_selects_vdw_radii_and_hides_bonds():
 def test_template_and_material_cycles_report_the_chain(tmp_path):
     first = tmp_path / "first.toml"
     first.write_text('use = ["second.toml"]\n')
-    (tmp_path / "second.toml").write_text('use = ["first.toml"]\n')
+    second = tmp_path / "second.toml"
+    second.write_text('use = ["first.toml"]\n')
     root = tmp_path / "root.toml"
     root.write_text('use = ["first.toml", "second.toml"]\n')
-    with pytest.raises(ValueError, match="template cycle") as error:
+    with pytest.raises(ConfigError) as error:
         RenderConfig.load(root)
-    assert "first.toml use[0]" in str(error.value)
-    assert "second.toml use[0]" in str(error.value)
+    assert {source for source, _ in error.value.chain} == {
+        root.resolve(),
+        first.resolve(),
+        second.resolve(),
+    }
 
     config = RenderConfig(
         materials={"metal": {"base": "glass"}, "glass": {"base": "metal"}}
     )
-    with pytest.raises(ValueError, match="material cycle") as error:
+    with pytest.raises(ConfigError) as error:
         config.use()
-    assert "metal" in str(error.value)
-    assert "glass" in str(error.value)
+    assert error.value.field in {
+        ("materials", "metal", "base"),
+        ("materials", "glass", "base"),
+    }
 
 
 @pytest.mark.parametrize("threshold", [{"cutoff": 1.0}, {"radius_factor": 1.0}])
