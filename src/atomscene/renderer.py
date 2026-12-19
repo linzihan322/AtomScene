@@ -226,7 +226,6 @@ def _add_cell(plotter, scene, matrix):
 
 def _set_lighting(plotter, settings):
     enabled = [light for light in settings.lights.values() if light.enabled]
-    plotter.renderer.AutomaticLightCreationOff()
     for definition in enabled:
         light = pv.Light(
             light_type="scene light",
