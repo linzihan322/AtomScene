@@ -142,7 +142,8 @@ class AtomConfig(_Config):
 class BondingConfig(_Config):
     """Distance rule for an unordered pair of atom selectors.
 
-    The last enabled matching rule determines whether and how a pair bonds.
+    The last enabled matching rule applies. The distance must be strictly
+    less than the absolute or radius-based threshold.
 
     Attributes:
         between: Atom selectors for the two endpoints.
@@ -150,7 +151,7 @@ class BondingConfig(_Config):
         calculate: Set to false to exclude matching pairs. If true, specify
             exactly one of `cutoff` and `radius_factor`.
         periodic: Whether to consider images along the structure's periodic axes.
-        cutoff: Maximum bond length in Å.
+        cutoff: Absolute distance threshold in Å.
         radius_factor: Multiplier for the sum of the two covalent radii.
     """
 

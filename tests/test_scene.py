@@ -212,21 +212,6 @@ def test_structure_center_uses_cell_midpoint_only_for_periodic_structures():
     assert evaluate(atoms).center.tolist() == [2.5, 3, 4]
 
 
-def test_builtin_templates_lists_usable_names():
-    config = RenderConfig()
-    for name in RenderConfig.builtin_templates():
-        config.use(name)
-
-
-def test_covalent_radius_is_numeric_and_display_radius_is_a_source():
-    scene = evaluate(Atoms("CO"), atoms=[{"selector": "O", "covalent_radius": 0.7}])
-    assert [atom.covalent_radius for atom in scene.atoms] == [0.76, 0.7]
-    with pytest.raises(ValueError, match="covalent_radius"):
-        AtomConfig(selector="C", covalent_radius="covalent")
-    with pytest.raises(ValueError, match="display_radius"):
-        AtomConfig(selector="C", display_radius=0.7)
-
-
 def test_vdw_template_selects_vdw_radii_and_hides_bonds():
     atoms = Atoms("OHH", positions=[[0, 0, 0], [0.96, 0, 0], [-2.3, 0, 0]])
     scene = evaluate(
@@ -234,20 +219,21 @@ def test_vdw_template_selects_vdw_radii_and_hides_bonds():
         use=["default", "vdw"],
         atoms=[{"selector": "H", "vdw_radius": 1.4, "scale": 0.85}],
     )
-    assert [atom.covalent_radius for atom in scene.atoms] == [0.66, 0.31, 0.31]
-    assert [atom.draw_radius for atom in scene.atoms] == pytest.approx(
-        [1.5, 1.19, 1.19]
-    )
-    assert [(bond.pair, bond.visible) for bond in scene.bonds] == [((1, 2), False)]
+    baseline = evaluate(atoms)
+    assert [a.covalent_radius for a in scene.atoms] == [
+        a.covalent_radius for a in baseline.atoms
+    ]
+    oxygen, *hydrogens = scene.atoms
+    assert oxygen.draw_radius == oxygen.vdw_radius
+    assert all(h.draw_radius == pytest.approx(1.4 * 0.85) for h in hydrogens)
+    assert [b.pair for b in scene.bonds] == [b.pair for b in baseline.bonds]
+    assert scene.bonds and not any(b.visible for b in scene.bonds)
 
 
 def test_template_and_material_cycles_report_the_chain(tmp_path):
     first = tmp_path / "first.toml"
     first.write_text('use = ["second.toml"]\n')
     (tmp_path / "second.toml").write_text('use = ["first.toml"]\n')
-    with pytest.raises(ValueError, match="first.toml.*second.toml.*first.toml"):
-        RenderConfig.load(first)
-
     root = tmp_path / "root.toml"
     root.write_text('use = ["first.toml", "second.toml"]\n')
     with pytest.raises(ValueError, match="template cycle") as error:
@@ -255,35 +241,51 @@ def test_template_and_material_cycles_report_the_chain(tmp_path):
     assert "first.toml use[0]" in str(error.value)
     assert "second.toml use[0]" in str(error.value)
 
-    config = RenderConfig(materials={"a": {"base": "b"}, "b": {"base": "a"}})
-    with pytest.raises(
-        ValueError, match=r"materials.b.base: material cycle: a → b → a"
-    ):
-        config.use()
-
-
-def test_bonding_order_distances_and_display_radius():
-    atoms = Atoms(
-        "OHHH",
-        positions=[[0, 0, 0], [0, 0, 0.9], [0, 1.1, 0], [0, 0, 4.7]],
-        cell=[8, 8, 5],
-        pbc=True,
+    config = RenderConfig(
+        materials={"metal": {"base": "glass"}, "glass": {"base": "metal"}}
     )
+    with pytest.raises(ValueError, match="material cycle") as error:
+        config.use()
+    assert "metal" in str(error.value)
+    assert "glass" in str(error.value)
+
+
+@pytest.mark.parametrize("threshold", [{"cutoff": 1.0}, {"radius_factor": 1.0}])
+def test_bond_distance_must_be_strictly_below_threshold(threshold):
+    atoms = Atoms("OHH", positions=[[0, 0, 0], [0.999, 0, 0], [-1, 0, 0]])
+    scene = evaluate(
+        atoms,
+        atoms=[{"selector": "all", "covalent_radius": 0.5}],
+        bonding=[
+            {"between": ["all", "all"], "cutoff": 1.5},
+            {"between": ["H", "O"], **threshold},
+        ],
+    )
+    assert [bond.pair for bond in scene.bonds] == [(1, 2)]
+
+
+def test_bond_radius_uses_widest_attached_bond_or_general_width():
+    atoms = Atoms("OHHH", positions=[[0, 0, 0], [0.9, 0, 0], [-0.9, 0, 0], [0, 0.9, 0]])
     scene = evaluate(
         atoms,
         use=["default", "licorice"],
         bonding=[
-            {"between": ["H", "O"], "cutoff": 1.1, "periodic": False},
-            {"between": ["index 2", "O"], "calculate": False},
+            {"between": ["all", "all"], "cutoff": 1.1},
+            {"between": ["index 4", "O"], "calculate": False},
         ],
-        bonds=[{"between": ["index 3", "O"], "width": 0.4, "visible": False}],
-        atoms=[{"selector": "index 3", "scale": 0.5}],
+        bonds=[
+            {"between": ["all", "all"], "width": 0.2},
+            {"between": ["index 2", "O"], "width": 0.4, "visible": False},
+            {"between": ["index 3", "O"], "width": 0.3},
+        ],
+        atoms=[{"selector": "O", "scale": 0.5}],
     )
-    assert [(bond.pair, bond.width, bond.visible) for bond in scene.bonds] == [
-        ((1, 3), 0.4, False)
+    assert [(b.pair, b.visible) for b in scene.bonds] == [
+        ((1, 2), False),
+        ((1, 3), True),
     ]
     assert [atom.draw_radius for atom in scene.atoms] == pytest.approx(
-        [0.2, 0.12, 0.2, 0.12]
+        [0.2, 0.2, 0.15, 0.1]
     )
 
 

@@ -321,7 +321,7 @@ def _bond_pairs(rules, positions, radii, selections, pbc, cell):
         pbc if periodic else (False, False, False),
         search_cell,
         search_positions,
-        np.nextafter(maximum, np.inf),
+        maximum,
         max_nbins=len(positions),
     )
     forward = left < right
@@ -346,7 +346,7 @@ def _bond_pairs(rules, positions, radii, selections, pbc, cell):
             if rule.cutoff is not None
             else rule.radius_factor * radius_sum[match]
         )
-        within = distances[match] <= cutoff
+        within = distances[match] < cutoff
         if images is not None and not rule.periodic:
             within &= ~images[match]
         bonded[match] = within

@@ -86,7 +86,7 @@ A selector accepts an element, `all`, or one-based input indices such as `index 
 
 The `ball-and-stick` template selects `covalent`. Covalent and van der Waals radii are multiplied by `scale` for drawing. In `bond` mode the sphere diameter matches the widest attached bond, or the general bond width for an isolated atom.
 
-The last matching `[[bonding]]` rule sets an absolute `cutoff` in Å, a `radius_factor` times the sum of the covalent radii, or `calculate = false` to exclude the pair. Bonding rules use the periodic axes from the input structure by default. Set `periodic = false` on a rule to use direct distances for matching pairs. A cross-boundary bond is drawn as a half bond at each original atom.
+The last enabled matching `[[bonding]]` rule determines whether a pair bonds. The distance must be strictly less than `cutoff` in Å or `radius_factor` times the sum of the covalent radii. Set `calculate = false` to exclude the pair. Bonding rules use the periodic axes from the input structure by default. Set `periodic = false` on a rule to use direct distances for matching pairs. A cross-boundary bond is drawn as a half bond at each original atom.
 
 `[[bonds]]` sets the drawing style. Use `color = "atoms"` to color each half from its endpoint. `width` is the cylinder diameter in Å.
 
