@@ -19,11 +19,9 @@ def main() -> None:
 
 @app.command("render")
 def render_structure(
-    structure: Annotated[
-        Path, typer.Argument(exists=True, dir_okay=False, readable=True)
-    ],
+    structure: Annotated[Path, typer.Argument(dir_okay=False)],
     config: Annotated[
-        Path | None, typer.Option("--config", "-c", exists=True, dir_okay=False)
+        Path | None, typer.Option("--config", "-c", dir_okay=False)
     ] = None,
     output: Annotated[
         Path | None, typer.Option("--output", "-o", dir_okay=False)
@@ -32,18 +30,34 @@ def render_structure(
     """Render a structure. By default, save a PNG next to the input file."""
     try:
         settings = RenderConfig.load(config) if config is not None else None
+    except (OSError, ValueError) as exc:
+        typer.echo(f"Could not load configuration: {exc}", err=True)
+        raise typer.Exit(1) from exc
+
+    try:
         atoms = read(structure, index=-1)
-        destination = render(
-            atoms, config=settings, output=output or structure.with_suffix(".png")
-        )
     except (
-        ValueError,
+        IndexError,
         OSError,
         ParseError,
-        UnknownFileTypeError,
-        IndexError,
+        RuntimeError,
         StopIteration,
+        UnknownFileTypeError,
+        ValueError,
     ) as exc:
-        typer.echo(f"Error: {exc}", err=True)
+        if isinstance(exc, StopIteration):
+            detail = "no valid frames found"
+        elif isinstance(exc, UnknownFileTypeError):
+            detail = f"unrecognized file format ({exc})"
+        else:
+            detail = str(exc)
+        typer.echo(f"Could not read structure {structure}: {detail}", err=True)
+        raise typer.Exit(1) from exc
+
+    output = output or structure.with_suffix(".png")
+    try:
+        destination = render(atoms, config=settings, output=output)
+    except (OSError, RuntimeError, ValueError) as exc:
+        typer.echo(f"Could not render {structure} to {output}: {exc}", err=True)
         raise typer.Exit(1) from exc
     typer.echo(destination)

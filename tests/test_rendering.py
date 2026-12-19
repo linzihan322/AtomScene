@@ -260,8 +260,42 @@ def test_cli_writes_default_png_and_reports_invalid_extension(tmp_path):
     invalid = tmp_path / "water.invalid"
     result = runner.invoke(app, ["render", str(structure), "-o", str(invalid)])
     assert result.exit_code == 1
-    assert "unsupported image extension" in result.output
+    assert str(structure) in result.stderr
+    assert str(invalid) in result.stderr
+    assert "unsupported image extension" in result.stderr
     assert not invalid.exists()
+
+
+def test_cli_reports_invalid_configuration_before_reading_structure(tmp_path):
+    structure = tmp_path / "empty.xyz"
+    structure.touch()
+    config = tmp_path / "view.toml"
+    config.write_text("[camera]\nzoom = 0\n")
+    result = CliRunner().invoke(app, ["render", str(structure), "-c", str(config)])
+    assert result.exit_code == 1
+    assert "load configuration" in result.stderr
+    assert str(config) in result.stderr
+    assert "camera.zoom" in result.stderr
+    assert not structure.with_suffix(".png").exists()
+
+
+@pytest.mark.parametrize(
+    ("name", "contents", "reason"),
+    [
+        ("unknown.bad", "unknown data\n", "unrecognized file format"),
+        ("empty.xyz", "\n", "no valid frames"),
+        ("broken.vasp", "incomplete\n", "scaling"),
+    ],
+)
+def test_cli_reports_unreadable_structure(tmp_path, name, contents, reason):
+    structure = tmp_path / name
+    structure.write_text(contents)
+    result = CliRunner().invoke(app, ["render", str(structure)])
+    assert result.exit_code == 1
+    assert "read structure" in result.stderr
+    assert str(structure) in result.stderr
+    assert reason in result.stderr
+    assert not structure.with_suffix(".png").exists()
 
 
 def test_structure_rotation_moves_atoms_bonds_and_cell_together(tmp_path):
