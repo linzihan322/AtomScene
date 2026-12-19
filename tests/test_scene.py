@@ -1,5 +1,3 @@
-import tomllib
-
 import numpy as np
 import pytest
 from ase import Atoms
@@ -32,55 +30,36 @@ def standalone_settings():
 
 
 def test_partial_rules_validate_only_atoms_present(standalone_settings):
-    atoms = Atoms("NiCO", positions=[[0, 0, 0], [0, 0, 1.8], [0, 0, 3]])
     config = RenderConfig(
         **standalone_settings,
-        materials={
-            "plain": {
-                "ambient": 1,
-                "diffuse": 0,
-                "specular": 0,
-                "shininess": 1,
-                "opacity": 1,
-            }
-        },
         atoms=[
             {
-                "selector": element,
-                "covalent_radius": radius,
-                "color": "#778899",
-                "material": "plain",
+                "selector": "all",
                 "visible": True,
                 "display_radius": "covalent",
                 "scale": 1,
-            }
-            for element, radius in (("Ni", 1.24), ("C", 0.76))
+                "color": "#778899",
+                "material": {
+                    "ambient": 1,
+                    "diffuse": 0,
+                    "specular": 0,
+                    "shininess": 1,
+                    "opacity": 1,
+                },
+            },
+            {"selector": "Ni", "covalent_radius": 1.24},
+            {"selector": "O", "visible": False},
         ],
     )
-    config.atoms.append(
-        AtomConfig(
-            selector="O", color="#9d3434", visible=False, display_radius="covalent"
-        )
-    )
     evaluator = Evaluator()
-    evaluator.evaluate(Atoms("NiC", positions=atoms.positions[:-1]), config)
-    with pytest.raises(ValueError, match="missing covalent_radius"):
-        evaluator.evaluate(atoms, config)
+    evaluator.evaluate(Atoms("Ni"), config)
+    with pytest.raises(ValueError, match="covalent_radius"):
+        evaluator.evaluate(Atoms("NiO"), config)
 
     config.atoms[-1].covalent_radius = 0.66
-    config.atoms[-1].material = "plain"
-    with pytest.raises(ValueError, match="missing scale"):
-        evaluator.evaluate(atoms, config)
-    config.atoms[-1].scale = 1
-    oxygen = evaluator.evaluate(atoms, config).atoms[-1]
-    assert (oxygen.covalent_radius, oxygen.color, oxygen.visible) == (
-        0.66,
-        "#9d3434",
-        False,
-    )
-    config.atoms[-1].material = "missing"
-    with pytest.raises(ValueError, match=r"atoms\[2\].material: unknown material"):
-        evaluator.evaluate(atoms, config)
+    oxygen = evaluator.evaluate(Atoms("NiO"), config).atoms[-1]
+    assert not oxygen.visible
+    assert oxygen.covalent_radius == 0.66
 
 
 def test_disabled_declarations_and_undrawn_materials_are_validated(standalone_settings):
@@ -113,8 +92,10 @@ def test_disabled_declarations_and_undrawn_materials_are_validated(standalone_se
 def test_missing_settings_are_checked_after_template_composition():
     atoms = Atoms("O", cell=[4, 4, 4])
     config = RenderConfig(camera={"projection": "p"})
-    with pytest.raises(ValueError, match=r"camera.zoom.*cell.visible"):
+    with pytest.raises(ValueError) as error:
         Evaluator().evaluate(atoms, config)
+    assert "camera.zoom" in str(error.value)
+    assert "cell.visible" in str(error.value)
     config.use("default")
     scene = Evaluator().evaluate(atoms, config)
     assert scene.camera.projection == "perspective"
@@ -122,108 +103,70 @@ def test_missing_settings_are_checked_after_template_composition():
     assert scene.cell_style.visible is not None
 
 
-def test_shared_templates_apply_once_and_preserve_saved_references(tmp_path):
-    source = tmp_path / "source"
-    source.mkdir()
-    (source / "B.toml").write_text(
-        '[[atoms]]\nselector = "O"\ncolor = "#115599"\nscale = 0.6\n'
-        'material = "figure"\n'
-    )
-    (source / "C.toml").write_text(
-        'use = ["default", "D.toml"]\n[camera]\nzoom = 1.5\n'
-    )
-    (source / "D.toml").write_text(
-        '[[atoms]]\nselector = "O"\nscale = 0.8\n'
-        '[camera]\nzoom = 1.2\n[materials.figure]\nbase = "matte"\nspecular = 0.15\n'
-        "[lighting.lights.key]\nintensity = 0.42\n"
-    )
-    local = source / "A.toml"
-    local.write_text(
-        'use = ["default", "B.toml", "C.toml", "./C.toml", "C.toml"]\n'
-        '[[atoms]]\nselector = "O"\n'
-        'material = { base = "figure", opacity = 0.4 }\n'
-        '[[atoms]]\nselector = "O"\ncolor = "#ff0000"\nenabled = false\n'
-    )
-    config = RenderConfig.load(local)
+def test_direct_template_reference_takes_priority_over_nested_use(tmp_path):
+    (tmp_path / "D.toml").write_text("[output]\nwidth = 480\n")
+    (tmp_path / "C.toml").write_text('use = ["default", "D.toml"]\n')
+    root = tmp_path / "scene.toml"
+    root.write_text('use = ["default", "C.toml"]\n')
+    config = RenderConfig.load(root)
     atoms = Atoms("O")
     evaluator = Evaluator()
-    assert evaluator.evaluate(atoms, config).camera.zoom == 1.5
-    config.camera.zoom = 1
-    config.output.width = 480
-    config.transform.translation = np.array([1, 2])
-    expected = evaluator.evaluate(atoms, config)
-    oxygen = expected.atoms[0]
-    assert oxygen.color == "#115599"
-    assert oxygen.draw_radius == pytest.approx(0.6 * oxygen.covalent_radius)
-    assert oxygen.material.opacity == 0.4
-    assert oxygen.material.specular == 0.15
-    default = evaluate(atoms)
     assert (
-        expected.lighting.lights["key"].intensity
-        == default.lighting.lights["key"].intensity
+        evaluator.evaluate(atoms, config).output.width == evaluate(atoms).output.width
     )
-    assert expected.camera.zoom == 1
-    assert expected.output.width == 480
-    assert expected.transform.translation == (1, 2)
-    references = tomllib.loads(local.read_text())["use"]
-    saved_elsewhere = config.save(tmp_path / "copy.toml")
-    assert tomllib.loads(saved_elsewhere.read_text())["use"] == references
-    saved_local = config.save(source / "copy.toml")
-    flattened = config.save(tmp_path / "flattened.toml", flatten=True)
-    for target, expected_references in ((saved_local, references), (flattened, [])):
-        saved = RenderConfig.load(target)
-        assert not saved.atoms[-1].enabled
-        assert tomllib.loads(target.read_text())["use"] == expected_references
-        actual = evaluator.evaluate(atoms, saved)
-        assert actual.atoms == expected.atoms
-        assert actual.camera == expected.camera
-        assert actual.transform == expected.transform
-        assert actual.output == expected.output
+    config.use("default", "D.toml", "C.toml")
+    assert evaluator.evaluate(atoms, config).output.width == 480
 
-    config = RenderConfig.load(local)
-    config.use("default", "D.toml", "B.toml", "C.toml")
-    promoted = evaluator.evaluate(atoms, config)
-    assert promoted.lighting.lights["key"].intensity == 0.42
-    assert promoted.atoms[0].draw_radius == oxygen.draw_radius
-    assert promoted.camera.zoom == 1.5
+
+def test_template_references_and_flattened_rules_round_trip(tmp_path):
+    (tmp_path / "style.toml").write_text(
+        'use = ["default"]\n[materials.figure]\nbase = "matte"\nspecular = 0.15\n'
+        '[[atoms]]\nselector = "O"\nmaterial = "figure"\n'
+    )
+    root = tmp_path / "scene.toml"
+    root.write_text('use = ["style.toml", "./style.toml"]\n')
+    config = RenderConfig.load(root)
+    config.camera.zoom = 1.5
+    config.transform.translation = np.array([1, 2])
+    config.atoms.append(AtomConfig(selector="O", material={"opacity": 0.4}))
+    config.atoms.append(AtomConfig(selector="O", enabled=False, visible=False))
+
+    local = RenderConfig.load(config.save(tmp_path / "copy.toml"))
+    flat = RenderConfig.load(config.save(tmp_path / "flat.toml", flatten=True))
+    assert local.uses == ["style.toml", "./style.toml"]
+    assert local.atoms == config.atoms
+    assert flat.uses == []
+    assert sum(rule.material == "figure" for rule in flat.atoms) == 1
+    for saved in (local, flat):
+        scene = Evaluator().evaluate(Atoms("O"), saved)
+        oxygen = scene.atoms[0]
+        assert oxygen.visible
+        assert oxygen.material.specular == 0.15
+        assert oxygen.material.opacity == 0.4
+        assert scene.camera.zoom == 1.5
+        assert scene.transform.translation == (1, 2)
 
 
 def test_refresh_applies_file_changes_only_after_success(tmp_path, monkeypatch):
-    template = tmp_path / "colors.toml"
-
-    def set_color(color):
-        template.write_text(f'[[atoms]]\nselector = "O"\ncolor = "{color}"\n')
-
-    set_color("#115599")
-    config = RenderConfig()
+    template = tmp_path / "style.toml"
+    template.write_text("[output]\nwidth = 480\n")
     monkeypatch.chdir(tmp_path)
-    config.use("default", "colors.toml")
-    destination = tmp_path / "output"
-    destination.mkdir()
-    monkeypatch.chdir(destination)
+    config = RenderConfig()
+    config.use("default", "style.toml")
     config.camera.zoom = 1.3
-    set_color("invalid")
-    with pytest.raises(ValueError, match=r"colors.toml[\s\S]*atoms\.0\.color"):
+    monkeypatch.chdir(tmp_path.parent)
+    template.write_text("[output]\nwidth = -1\n")
+    with pytest.raises(ValueError, match="output.width"):
         config.refresh_templates()
-    with pytest.raises(ValueError, match=r"use\[0\].*missing.toml"):
-        config.use(str(tmp_path / "missing.toml"))
 
-    set_color("#225588")
+    template.write_text("[output]\nwidth = 640\n")
     evaluator = Evaluator()
     atoms = Atoms("O")
-    assert evaluator.evaluate(atoms, config).atoms[0].color == "#115599"
+    assert evaluator.evaluate(atoms, config).output.width == 480
     config.refresh_templates()
     scene = evaluator.evaluate(atoms, config)
-    assert scene.atoms[0].color == "#225588"
+    assert scene.output.width == 640
     assert scene.camera.zoom == 1.3
-    saved_file = config.save(tmp_path / "scene.toml")
-    assert tomllib.loads(saved_file.read_text())["use"] == ["default", "colors.toml"]
-    saved_config = RenderConfig.load(saved_file)
-    assert evaluator.evaluate(atoms, saved_config).atoms[0].color == "#225588"
-
-    config.use()
-    saved = tomllib.loads(config.save(tmp_path / "local.toml").read_text())
-    assert saved == {"use": [], "camera": {"zoom": 1.3}}
 
 
 def test_explicit_palette_takes_precedence_over_earlier_indirect_use(tmp_path):

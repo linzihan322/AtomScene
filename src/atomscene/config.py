@@ -299,6 +299,11 @@ class RenderConfig(_Config):
     _references: tuple[str, ...] = PrivateAttr(default=())
     _uses: dict[str | Path, RenderConfig] = PrivateAttr(default_factory=dict)
 
+    @property
+    def uses(self) -> list[str]:
+        """Return a copy of the original top-level references in declaration order."""
+        return list(self._references)
+
     @staticmethod
     def builtin_templates() -> tuple[str, ...]:
         """Return the built-in names in default, drawing style, and palette order."""
@@ -356,7 +361,7 @@ class RenderConfig(_Config):
         """
         destination = Path(destination).expanduser()
         config = self
-        references = list(self._references)
+        references = self.uses
         if flatten:
             config, _ = self._compose()
             references = []

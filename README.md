@@ -65,7 +65,13 @@ List built-in names or TOML paths in `use`. Paths are relative to the file that 
 
 Each template applies once at its highest-priority occurrence. References closer to the root take priority over deeper ones. At the same depth, branches follow the priority of their parents, and later entries in each `use` list take priority. Root declarations apply last. Later rules override the fields they set. Use `enabled = false` to skip a rule or `visible = false` to hide its matching geometry. Hidden atoms can still participate in bonds.
 
-In Python, call `config.use("default", "vdw")` to replace the template list. Call `config.use()` or set `use = []` in TOML to use only local declarations. Partial configurations can be loaded and saved. Evaluation requires complete settings for the scene and every atom and bond, including hidden ones. Cell styling is required only for structures with cell vectors. Templates are loaded by `RenderConfig.load()` or `config.use()`. Call `config.refresh_templates()` to pick up edits to template files. Saving writes the original `use` entries. When loaded, relative entries resolve from the saved file's directory. Use `flatten=True` to export a standalone TOML file based on the loaded templates.
+In Python, `config.uses` returns a copy of the original top-level `use` list. Call `config.use("default", "vdw")` to replace it. Call `config.use()` or set `use = []` in TOML to use only local declarations.
+
+Set overrides directly on the configuration, for example `config.camera.zoom = 1.5`. Templates load when you call `RenderConfig.load()` or `config.use()`. Call `config.refresh_templates()` to reload template files while keeping local overrides.
+
+Saving writes the original references and local declarations. Relative paths resolve from the saved file's directory. Use `flatten=True` to export a standalone TOML file with inherited settings included.
+
+Partial configurations can be loaded and saved. Evaluation requires complete settings for the scene and every atom and bond, including hidden ones. Cell styling is required only for structures with cell vectors.
 
 ### Atoms and bonds
 
