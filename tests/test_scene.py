@@ -15,9 +15,26 @@ def evaluate(structure, use=None, **declarations):
     return Evaluator().evaluate(structure, config)
 
 
-def test_partial_rules_validate_only_atoms_present():
+@pytest.fixture
+def standalone_settings():
+    return {
+        "transform": {"rotation": [0, 0, 0], "translation": [0, 0]},
+        "camera": {"projection": "o", "zoom": 1},
+        "lighting": {"ambient_occlusion": False},
+        "output": {
+            "width": 640,
+            "height": 480,
+            "background": "#ffffff",
+            "transparent": False,
+            "antialiasing": "none",
+        },
+    }
+
+
+def test_partial_rules_validate_only_atoms_present(standalone_settings):
     atoms = Atoms("NiCO", positions=[[0, 0, 0], [0, 0, 1.8], [0, 0, 3]])
     config = RenderConfig(
+        **standalone_settings,
         materials={
             "plain": {
                 "ambient": 1,
@@ -33,11 +50,18 @@ def test_partial_rules_validate_only_atoms_present():
                 "covalent_radius": radius,
                 "color": "#778899",
                 "material": "plain",
+                "visible": True,
+                "display_radius": "covalent",
+                "scale": 1,
             }
             for element, radius in (("Ni", 1.24), ("C", 0.76))
         ],
     )
-    config.atoms.append(AtomConfig(selector="O", color="#9d3434", visible=False))
+    config.atoms.append(
+        AtomConfig(
+            selector="O", color="#9d3434", visible=False, display_radius="covalent"
+        )
+    )
     evaluator = Evaluator()
     evaluator.evaluate(Atoms("NiC", positions=atoms.positions[:-1]), config)
     with pytest.raises(ValueError, match="missing covalent_radius"):
@@ -45,6 +69,9 @@ def test_partial_rules_validate_only_atoms_present():
 
     config.atoms[-1].covalent_radius = 0.66
     config.atoms[-1].material = "plain"
+    with pytest.raises(ValueError, match="missing scale"):
+        evaluator.evaluate(atoms, config)
+    config.atoms[-1].scale = 1
     oxygen = evaluator.evaluate(atoms, config).atoms[-1]
     assert (oxygen.covalent_radius, oxygen.color, oxygen.visible) == (
         0.66,
@@ -56,7 +83,7 @@ def test_partial_rules_validate_only_atoms_present():
         evaluator.evaluate(atoms, config)
 
 
-def test_disabled_declarations_and_undrawn_materials_are_validated():
+def test_disabled_declarations_and_undrawn_materials_are_validated(standalone_settings):
     with pytest.raises(ValueError, match="selector"):
         RenderConfig(atoms=[{"selector": "index 0", "enabled": False}])
     config = RenderConfig(
@@ -68,16 +95,31 @@ def test_disabled_declarations_and_undrawn_materials_are_validated():
         evaluate(
             Atoms("O"),
             use=[],
+            **standalone_settings,
             atoms=[
                 {
                     "selector": "O",
                     "covalent_radius": 1,
                     "color": "#ff0000",
                     "visible": False,
+                    "display_radius": "covalent",
+                    "scale": 1,
                     "material": {"opacity": 0},
                 }
             ],
         )
+
+
+def test_missing_settings_are_checked_after_template_composition():
+    atoms = Atoms("O", cell=[4, 4, 4])
+    config = RenderConfig(camera={"projection": "p"})
+    with pytest.raises(ValueError, match=r"camera.zoom.*cell.visible"):
+        Evaluator().evaluate(atoms, config)
+    config.use("default")
+    scene = Evaluator().evaluate(atoms, config)
+    assert scene.camera.projection == "perspective"
+    assert scene.camera.zoom is not None
+    assert scene.cell_style.visible is not None
 
 
 def test_shared_templates_apply_once_and_preserve_saved_references(tmp_path):

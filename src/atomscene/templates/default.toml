@@ -155,6 +155,24 @@ radius_factor = 1.15
 between = ["all", "all"]
 material = "standard"
 
+[transform]
+rotation = [0.0, 0.0, 0.0]
+translation = [0.0, 0.0]
+
+[camera]
+projection = "orthographic"
+zoom = 1.0
+
+[cell]
+visible = false
+color = "#555555"
+line_width = 1.5
+line_style = "solid"
+opacity = 1.0
+
+[lighting]
+ambient_occlusion = false
+
 [lighting.lights.key]
 direction = [0.66, -0.88, -1.00]
 color = "#ffffff"
@@ -164,3 +182,10 @@ intensity = 0.95
 direction = [-0.75, 0.25, -1.00]
 color = "#ffffff"
 intensity = 0.28
+
+[output]
+width = 1200
+height = 900
+background = "#ffffff"
+transparent = false
+antialiasing = "fxaa"

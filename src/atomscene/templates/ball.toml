@@ -3,7 +3,7 @@ use = []
 [[atoms]]
 selector = "all"
 display_radius = "covalent"
-scale = 1.05
+scale = 1.0
 
 [[bonds]]
 between = ["all", "all"]

@@ -74,6 +74,12 @@ Vector = Annotated[
 Vector2 = Annotated[tuple[StrictFloat, StrictFloat], BeforeValidator(_vector_input)]
 Direction = Annotated[Vector, AfterValidator(_nonzero)]
 Selector = Annotated[str, AfterValidator(_selector)]
+Projection = Annotated[
+    Literal["orthographic", "o", "perspective", "p"],
+    AfterValidator(
+        lambda value: {"o": "orthographic", "p": "perspective"}.get(value, value)
+    ),
+]
 
 
 class _Config(BaseModel):
@@ -196,8 +202,8 @@ class TransformConfig(_Config):
         translation: World XY displacement in Å applied after rotation.
     """
 
-    rotation: Vector = (0, 0, 0)
-    translation: Vector2 = (0, 0)
+    rotation: Vector | None = None
+    translation: Vector2 | None = None
 
 
 class CameraConfig(_Config):
@@ -208,13 +214,8 @@ class CameraConfig(_Config):
         zoom: Magnification relative to the initial view.
     """
 
-    projection: Annotated[
-        Literal["orthographic", "o", "perspective", "p"],
-        AfterValidator(
-            lambda value: {"o": "orthographic", "p": "perspective"}.get(value, value)
-        ),
-    ] = "orthographic"
-    zoom: Positive = 1
+    projection: Projection | None = None
+    zoom: Positive | None = None
 
 
 class CellConfig(_Config):
@@ -230,12 +231,12 @@ class CellConfig(_Config):
         opacity: Edge opacity from 0 to 1.
     """
 
-    visible: StrictBool = False
-    color: Color = "#555555"
-    line_width: Positive = 1.5
-    line_style: Literal["solid", "dashed", "dotted", "dash-dot"] = "solid"
+    visible: StrictBool | None = None
+    color: Color | None = None
+    line_width: Positive | None = None
+    line_style: Literal["solid", "dashed", "dotted", "dash-dot"] | None = None
     pattern_length: Positive | None = None
-    opacity: Unit = 1
+    opacity: Unit | None = None
 
 
 class LightConfig(_Config):
@@ -259,7 +260,7 @@ class LightConfig(_Config):
 class LightingConfig(_Config):
     """Named directional lights and scene-wide ambient occlusion."""
 
-    ambient_occlusion: StrictBool = False
+    ambient_occlusion: StrictBool | None = None
     lights: dict[str, LightConfig] = Field(default_factory=dict)
 
 
@@ -274,11 +275,11 @@ class OutputConfig(_Config):
         antialiasing: Edge smoothing method.
     """
 
-    width: Annotated[int, Field(gt=0, strict=True)] = 1200
-    height: Annotated[int, Field(gt=0, strict=True)] = 900
-    background: Color = "#ffffff"
-    transparent: StrictBool = False
-    antialiasing: Literal["none", "fxaa", "ssaa"] = "fxaa"
+    width: Annotated[int, Field(gt=0, strict=True)] | None = None
+    height: Annotated[int, Field(gt=0, strict=True)] | None = None
+    background: Color | None = None
+    transparent: StrictBool | None = None
+    antialiasing: Literal["none", "fxaa", "ssaa"] | None = None
 
 
 class RenderConfig(_Config):

@@ -61,11 +61,11 @@ transparent = true
 
 ### Templates and rule order
 
-List built-in names or TOML paths in `use`. Paths are relative to the file that declares them. The `default` template supplies both radius tables and the named materials. Append `gaussview` or `materials-studio` to replace the default Jmol colors. Append `ball`, `vdw`, or `licorice` to change the drawing style. For van der Waals spheres with hidden bonds, use `use = ["default", "vdw"]`. Python can list the public names in functional order with `RenderConfig.builtin_templates()`.
+List built-in names or TOML paths in `use`. Paths are relative to the file that declares them. The `default` template and its dependencies supply all rendering settings, including element radii, materials, drawing styles, lighting, framing, and output. Append `gaussview` or `materials-studio` to replace the default Jmol colors. Append `ball`, `vdw`, or `licorice` to change the drawing style. For van der Waals spheres with hidden bonds, use `use = ["default", "vdw"]`. Python can list the public names in functional order with `RenderConfig.builtin_templates()`.
 
 Each template applies once at its highest-priority occurrence. References closer to the root take priority over deeper ones. At the same depth, branches follow the priority of their parents, and later entries in each `use` list take priority. Root declarations apply last. Later rules override the fields they set. Use `enabled = false` to skip a rule or `visible = false` to hide its matching geometry. Hidden atoms can still participate in bonds.
 
-In Python, call `config.use("default", "vdw")` to replace the template list. Call `config.use()` or set `use = []` in TOML to use only local declarations. Templates are loaded by `RenderConfig.load()` or `config.use()`. Call `config.refresh_templates()` to pick up edits to template files. Saving writes the original `use` entries. When loaded, relative entries resolve from the saved file's directory. Use `flatten=True` to export a standalone TOML file based on the loaded templates.
+In Python, call `config.use("default", "vdw")` to replace the template list. Call `config.use()` or set `use = []` in TOML to use only local declarations. Partial configurations can be loaded and saved. Evaluation requires complete settings for the scene and every atom and bond, including hidden ones. Cell styling is required only for structures with cell vectors. Templates are loaded by `RenderConfig.load()` or `config.use()`. Call `config.refresh_templates()` to pick up edits to template files. Saving writes the original `use` entries. When loaded, relative entries resolve from the saved file's directory. Use `flatten=True` to export a standalone TOML file based on the loaded templates.
 
 ### Atoms and bonds
 
@@ -78,7 +78,7 @@ A selector accepts an element, `all`, or one-based input indices such as `index 
 | `display_radius`  | str   | Radius source, one of `covalent`, `vdw`, or `bond`         |
 | `scale`           | float | Scale factor for the drawn radius, ignored in `bond` mode. |
 
-The default radius source is `covalent`. Covalent and van der Waals radii are multiplied by `scale` for drawing. In `bond` mode the sphere diameter matches the widest attached bond, or the general bond width for an isolated atom.
+The `ball-and-stick` template selects `covalent`. Covalent and van der Waals radii are multiplied by `scale` for drawing. In `bond` mode the sphere diameter matches the widest attached bond, or the general bond width for an isolated atom.
 
 The last matching `[[bonding]]` rule sets an absolute `cutoff` in Å, a `radius_factor` times the sum of the covalent radii, or `calculate = false` to exclude the pair. Bonding rules use the periodic axes from the input structure by default. Set `periodic = false` on a rule to use direct distances for matching pairs. A cross-boundary bond is drawn as a half bond at each original atom.
 

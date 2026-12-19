@@ -2,6 +2,7 @@ use = []
 
 [[atoms]]
 selector = "all"
+visible = true
 display_radius = "covalent"
 scale = 0.55
 

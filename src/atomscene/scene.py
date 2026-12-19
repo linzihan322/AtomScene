@@ -128,14 +128,7 @@ class Evaluator:
             ValueError: The geometry or resolved configuration is invalid.
         """
         config, materials = config._compose()
-        for name, light in config.lighting.lights.items():
-            missing = [
-                field
-                for field in ("direction", "intensity", "color")
-                if getattr(light, field) is None
-            ]
-            if missing:
-                raise ValueError(f"light {name!r}: missing {', '.join(missing)}")
+        _validate_settings(config, atoms.cell.any())
 
         elements = np.asarray(atoms.get_chemical_symbols(), dtype=str)
         selectors = {rule.selector for rule in config.atoms}
@@ -155,7 +148,9 @@ class Evaluator:
         for index, (style, element) in enumerate(
             zip(atom_styles, elements, strict=True)
         ):
-            required = ("covalent_radius", "color")
+            required = ("covalent_radius", "color", "visible", "display_radius")
+            if style.get("display_radius") in ("covalent", "vdw"):
+                required += ("scale",)
             if style.get("display_radius") == "vdw":
                 required += ("vdw_radius",)
             _require(style, required, f"atom {index + 1} ({element})")
@@ -177,7 +172,7 @@ class Evaluator:
         bonds = []
         for pair, shift, style in zip(pairs + 1, shifts, bond_styles, strict=True):
             first, second = map(int, pair)
-            _require(style, ("width", "color"), f"bond {first}–{second}")
+            _require(style, ("width", "color", "visible"), f"bond {first}–{second}")
             bonds.append(
                 BondStyle((first, second), shift=tuple(map(int, shift)), **style)
             )
@@ -201,8 +196,8 @@ class Evaluator:
         for index, (element, style) in enumerate(
             zip(elements, atom_styles, strict=True)
         ):
-            source = style.pop("display_radius", "covalent")
-            scale = style.pop("scale", 1)
+            source = style.pop("display_radius")
+            scale = style.pop("scale", None)
             if source == "bond":
                 width = bond_widths[index] or isolated_width
                 if width is None:
@@ -227,6 +222,31 @@ class Evaluator:
             cell_style=config.cell,
             lighting=config.lighting,
             output=config.output,
+        )
+
+
+def _validate_settings(config, has_cell):
+    sections = {
+        "transform": config.transform,
+        "camera": config.camera,
+        "lighting": config.lighting,
+        "output": config.output,
+    }
+    if has_cell:
+        sections["cell"] = config.cell
+    for name, light in config.lighting.lights.items():
+        sections[f"lighting.lights.{name}"] = light
+
+    missing = [
+        f"{section}.{field}"
+        for section, settings in sections.items()
+        for field, value in settings
+        if value is None and field != "pattern_length"
+    ]
+    if missing:
+        raise ValueError(
+            f"Missing render settings: {', '.join(missing)}. "
+            'Set them explicitly or add "default" to use.'
         )
 
 
@@ -340,7 +360,7 @@ def _bond_pairs(rules, positions, radii, selections, pbc, cell):
 
 
 def _styles(rules, matches, count, materials, excluded):
-    styles = [{"visible": True, "material": {}} for _ in range(count)]
+    styles = [{"material": {}} for _ in range(count)]
     for rule, indices in zip(rules, matches, strict=True):
         if not rule.enabled:
             continue
@@ -358,7 +378,10 @@ def _styles(rules, matches, count, materials, excluded):
 def _require(style, fields, label):
     missing = [field for field in fields if field not in style]
     if missing:
-        raise ValueError(f"{label}: missing {', '.join(missing)}")
+        raise ValueError(
+            f"{label}: missing {', '.join(missing)}. "
+            'Set the fields in a matching rule or add "default" to use.'
+        )
     try:
         style["material"] = Material.model_validate(style["material"])
     except ValidationError as exc:
