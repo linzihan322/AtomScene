@@ -228,6 +228,15 @@ def test_load_reports_nested_template_error_source(tmp_path, declarations, field
     )
 
 
+def test_structure_center_uses_cell_midpoint_only_for_periodic_structures():
+    atoms = Atoms(
+        "O", positions=[[0.2, 0.3, 0.4]], cell=[[4, 0, 0], [1, 6, 0], [0, 0, 8]]
+    )
+    assert evaluate(atoms).center.tolist() == [0.2, 0.3, 0.4]
+    atoms.pbc = [True, False, False]
+    assert evaluate(atoms).center.tolist() == [2.5, 3, 4]
+
+
 def test_vdw_template_selects_vdw_radii_and_hides_bonds():
     atoms = Atoms("OHH", positions=[[0, 0, 0], [0.96, 0, 0], [-2.3, 0, 0]])
     scene = evaluate(
