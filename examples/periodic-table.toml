@@ -1,0 +1,17 @@
+use = ["default", "materials-studio"]
+
+[[bonds]]
+between = ["all", "all"]
+visible = false
+
+[transform]
+translation = [2.47, -2.053]
+
+[camera]
+zoom = 2.114
+
+[output]
+width = 1800
+height = 1000
+background = "#ffffff"
+antialiasing = "ssaa"

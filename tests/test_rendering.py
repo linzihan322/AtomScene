@@ -2,8 +2,10 @@ import numpy as np
 import pytest
 from ase import Atoms
 from PIL import Image, JpegImagePlugin
+from typer.testing import CliRunner
 
 from atomscene import Evaluator, RenderConfig, render
+from atomscene.cli import app
 
 
 def settings(**changes):
@@ -267,6 +269,51 @@ def test_output_format_from_extension(tmp_path, suffix, image_format, mode):
         )
         if image_format == "JPEG":
             assert JpegImagePlugin.get_sampling(image) == 0
+
+
+def test_cli_writes_default_png_and_reports_invalid_extension(tmp_path):
+    structure = tmp_path / "water.xyz"
+    structure.write_text("3\nwater\nO 0 0 0\nH 0.76 0.58 0\nH -0.76 0.58 0\n")
+    config = settings().save(tmp_path / "view.toml")
+    runner = CliRunner()
+    result = runner.invoke(app, ["render", str(structure), "-c", str(config)])
+    assert result.exit_code == 0, result.output
+    with Image.open(structure.with_suffix(".png")) as image:
+        assert image.size == (180, 120)
+
+    invalid = tmp_path / "water.invalid"
+    result = runner.invoke(app, ["render", str(structure), "-o", str(invalid)])
+    assert result.exit_code == 1
+    assert result.stderr
+    assert not invalid.exists()
+
+
+def test_cli_reports_invalid_configuration(tmp_path):
+    structure = tmp_path / "atom.xyz"
+    structure.write_text("1\n\nO 0 0 0\n")
+    config = tmp_path / "view.toml"
+    config.write_text("[camera]\nzoom = 0\n")
+    result = CliRunner().invoke(app, ["render", str(structure), "-c", str(config)])
+    assert result.exit_code == 1
+    assert result.stderr
+    assert not structure.with_suffix(".png").exists()
+
+
+@pytest.mark.parametrize(
+    ("name", "contents"),
+    [
+        ("unknown.bad", "unknown data\n"),
+        ("empty.xyz", "\n"),
+        ("broken.vasp", "incomplete\n"),
+    ],
+)
+def test_cli_reports_unreadable_structure(tmp_path, name, contents):
+    structure = tmp_path / name
+    structure.write_text(contents)
+    result = CliRunner().invoke(app, ["render", str(structure)])
+    assert result.exit_code == 1
+    assert result.stderr
+    assert not structure.with_suffix(".png").exists()
 
 
 def test_structure_rotation_moves_atoms_bonds_and_cell_together(tmp_path):

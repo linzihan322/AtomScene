@@ -1,0 +1,31 @@
+use = ["default"]
+
+[[atoms]]
+selector = "Ni"
+scale = 1.006
+color = "#9daab9"
+
+[[atoms]]
+selector = "C"
+scale = 0.671
+color = "#434852"
+
+[[atoms]]
+selector = "O"
+scale = 0.97
+
+[[bonding]]
+between = ["all", "all"]
+calculate = false
+
+[transform]
+rotation = [-55, 0, 0]
+translation = [0, 4.38]
+
+[camera]
+zoom = 1.83
+
+[output]
+width = 1100
+height = 900
+antialiasing = "ssaa"
