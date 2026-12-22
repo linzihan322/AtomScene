@@ -1,0 +1,13 @@
+use = []
+
+[[atoms]]
+selector = "all"
+visible = true
+display_radius = "covalent"
+scale = 0.55
+
+[[bonds]]
+between = ["all", "all"]
+width = 0.20
+color = "atoms"
+visible = true
