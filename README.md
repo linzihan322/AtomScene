@@ -42,7 +42,6 @@ use = ["default"]
 [[atoms]]
 selector = "Ni"
 scale = 1.006
-color = "#9daab9"
 material = "matte"
 
 [[bonding]]

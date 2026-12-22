@@ -3,12 +3,10 @@ use = ["default"]
 [[atoms]]
 selector = "Ni"
 scale = 1.006
-color = "#9daab9"
 
 [[atoms]]
 selector = "C"
 scale = 0.671
-color = "#434852"
 
 [[atoms]]
 selector = "O"
@@ -20,12 +18,15 @@ calculate = false
 
 [transform]
 rotation = [-55, 0, 0]
-translation = [0, 4.38]
+translation = [0, 0.624]
 
 [camera]
-zoom = 1.83
+zoom = 1.45
+
+[cell]
+visible = true
 
 [output]
-width = 1100
-height = 900
+width = 900
+height = 1100
 antialiasing = "ssaa"
