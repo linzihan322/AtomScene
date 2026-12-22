@@ -21,13 +21,12 @@ source .venv/bin/activate
 atomscene render examples/co-ni111/POSCAR -c examples/co-ni111.toml -o figure.png
 ```
 
-The CLI uses the last frame of a multi-frame file and writes a PNG next to the input by default.
+The CLI and `read_structure()` read the last frame and treat `@` in filenames literally. The CLI writes a PNG next to the input by default.
 
 ```python
-from ase.io import read
-from atomscene import RenderConfig, render
+from atomscene import RenderConfig, read_structure, render
 
-atoms = read("examples/co-ni111/POSCAR")
+atoms = read_structure("examples/co-ni111/POSCAR")
 config = RenderConfig.load("examples/co-ni111.toml")
 render(atoms, config=config, output="figure.png")
 config.save("figure.toml", flatten=True)
@@ -73,7 +72,9 @@ Saving writes the original references and local declarations. Relative paths res
 
 Partial configurations can be loaded and saved. Evaluation requires complete settings for the scene and every atom and bond, including hidden ones. Cell styling is required only for structures with cell vectors.
 
-In Python, `ConfigError` identifies the source document, field path, and template reference chain through `source`, `field`, and `chain`. Configuration indices start at zero. An `EvaluationError` reports atom indices in `atoms`, `(first, second, shift)` entries in `bonds`, and missing settings in `fields`. Atom indices start at one. The integer cell offset `shift` applies to the second atom and is `(0, 0, 0)` for a direct bond.
+If reading fails, `StructureReadError.source` gives the input path and `__cause__` preserves the original exception.
+
+`ConfigError` identifies the source document, field path, and template reference chain through `source`, `field`, and `chain`. Configuration indices start at zero. An `EvaluationError` reports atom indices in `atoms`, `(first, second, shift)` entries in `bonds`, and missing settings in `fields`. Atom indices start at one. The integer cell offset `shift` applies to the second atom and is `(0, 0, 0)` for a direct bond.
 
 ### Atoms and bonds
 
@@ -131,10 +132,9 @@ The camera looks along −Z with +Y up. Set `[camera].projection` to `"orthograp
 Use `Scene.reset_view()` to restore the initial view. `Scene.fit_view()` fits the current rotation. Omit the selector to fit all visible geometry, including the cell outline. A later rotation can move geometry outside the fitted frame. Pass `config` to either method to write the new translation and zoom back for saving.
 
 ```python
-from ase.io import read
-from atomscene import Evaluator, RenderConfig, render
+from atomscene import Evaluator, RenderConfig, read_structure, render
 
-atoms = read("structure.xyz")
+atoms = read_structure("structure.xyz")
 config = RenderConfig()
 config.use("default")
 scene = Evaluator().evaluate(atoms, config)

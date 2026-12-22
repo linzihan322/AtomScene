@@ -6,6 +6,7 @@ from ase import Atoms
 
 from .config import ConfigError, RenderConfig
 from .scene import EvaluationError, Evaluator, Scene
+from .structure import StructureReadError, read_structure
 
 __all__ = [
     "ConfigError",
@@ -13,6 +14,8 @@ __all__ = [
     "Evaluator",
     "RenderConfig",
     "Scene",
+    "StructureReadError",
+    "read_structure",
     "render",
 ]
 

@@ -4,7 +4,13 @@ from ase import Atoms
 from PIL import Image, JpegImagePlugin
 from typer.testing import CliRunner
 
-from atomscene import Evaluator, RenderConfig, render
+from atomscene import (
+    Evaluator,
+    RenderConfig,
+    StructureReadError,
+    read_structure,
+    render,
+)
 from atomscene.cli import app
 
 
@@ -272,7 +278,7 @@ def test_output_format_from_extension(tmp_path, suffix, image_format, mode):
 
 
 def test_cli_writes_default_png_and_reports_invalid_extension(tmp_path):
-    structure = tmp_path / "water.xyz"
+    structure = tmp_path / "water@surface.xyz"
     structure.write_text("3\nwater\nO 0 0 0\nH 0.76 0.58 0\nH -0.76 0.58 0\n")
     config = settings().save(tmp_path / "view.toml")
     runner = CliRunner()
@@ -305,12 +311,29 @@ def test_cli_reports_invalid_configuration(tmp_path):
         ("unknown.bad", "unknown data\n"),
         ("empty.xyz", "\n"),
         ("broken.vasp", "incomplete\n"),
+        ("unknown-element.xyz", "1\nInvalid element\nQq 0 0 0\n"),
+        ("POSCAR", "Invalid element\n1\n1 0 0\n0 1 0\n0 0 1\nQq\n1\nDirect\n0 0 0\n"),
     ],
 )
-def test_cli_reports_unreadable_structure(tmp_path, name, contents):
+def test_structure_read_error_preserves_source_and_cause(tmp_path, name, contents):
     structure = tmp_path / name
     structure.write_text(contents)
-    result = CliRunner().invoke(app, ["render", str(structure)])
+    with pytest.raises(StructureReadError) as error:
+        read_structure(structure)
+    assert error.value.source == structure
+    assert error.value.__cause__ is not None
+
+
+def test_read_structure_uses_last_frame(tmp_path):
+    structure = tmp_path / "CO@Ni.xyz"
+    structure.write_text("1\nfirst\nNi 0 0 0\n2\nlast\nC 0 0 0\nO 1.15 0 0\n")
+    assert read_structure(str(structure)).get_chemical_symbols() == ["C", "O"]
+
+
+def test_cli_reports_unreadable_structure(tmp_path):
+    structure = tmp_path / "invalid.xyz"
+    structure.write_text("1\nInvalid element\nQq 0 0 0\n")
+    result = CliRunner().invoke(app, ["render", str(structure)], catch_exceptions=False)
     assert result.exit_code == 1
     assert result.stderr
     assert not structure.with_suffix(".png").exists()

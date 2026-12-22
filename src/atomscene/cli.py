@@ -4,10 +4,8 @@ from pathlib import Path
 from typing import Annotated
 
 import typer
-from ase.io import ParseError, read
-from ase.io.formats import UnknownFileTypeError
 
-from . import RenderConfig, render
+from . import RenderConfig, StructureReadError, read_structure, render
 
 app = typer.Typer(no_args_is_help=True)
 
@@ -35,23 +33,9 @@ def render_structure(
         raise typer.Exit(1) from exc
 
     try:
-        atoms = read(structure, index=-1)
-    except (
-        IndexError,
-        OSError,
-        ParseError,
-        RuntimeError,
-        StopIteration,
-        UnknownFileTypeError,
-        ValueError,
-    ) as exc:
-        if isinstance(exc, StopIteration):
-            detail = "no valid frames found"
-        elif isinstance(exc, UnknownFileTypeError):
-            detail = f"unrecognized file format ({exc})"
-        else:
-            detail = str(exc)
-        typer.echo(f"Could not read structure {structure}: {detail}", err=True)
+        atoms = read_structure(structure)
+    except StructureReadError as exc:
+        typer.echo(str(exc), err=True)
         raise typer.Exit(1) from exc
 
     output = output or structure.with_suffix(".png")
