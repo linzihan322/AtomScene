@@ -213,7 +213,7 @@ class BondConfig(_Config):
         between: Unordered pair of selectors for the bond endpoints.
         enabled: Whether to apply this rule.
         visible: Whether to draw matching bonds.
-        color: Hex RGB color, or `atoms` to use each endpoint's color on its half.
+        color: Hex RGB color, or `atoms` to use each endpoint's color on its side.
         width: Cylinder diameter in Å.
         material: Named material or inline Phong overrides.
     """
