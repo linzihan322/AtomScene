@@ -161,22 +161,25 @@ def _add_structure(plotter, scene, matrix):
             if bond.color == "atoms"
             else (bond.color, bond.color)
         )
-        segments = _bond_segments(scene, bond)
+        split = first_color != second_color and not any(bond.shift)
+        segments = _bond_segments(scene, bond, split_colors=split)
         for index, (start, end) in enumerate(segments):
             axis = end - start
-            scale = (np.linalg.norm(axis), bond.width / 2, bond.width / 2)
-            center = (start + end) / 2
-            if len(segments) == 2 or first_color == second_color:
-                color = (first_color, second_color)[index]
-                solid.append(_Glyph(center, scale, color, bond.material, axis))
+            color = (first_color, second_color)[index]
+            if split:
+                center = end if index == 0 else start
+                group = (left, right)[index]
             else:
-                left.append(_Glyph(center, scale, first_color, bond.material, axis))
-                right.append(_Glyph(center, scale, second_color, bond.material, axis))
+                center = (start + end) / 2
+                group = solid
+            scale = (np.linalg.norm(axis), bond.width / 2, bond.width / 2)
+            group.append(_Glyph(center, scale, color, bond.material, axis))
     if solid or left:
         cylinder = pv.Cylinder(direction=(1, 0, 0), radius=1, height=1, resolution=32)
         _add_glyphs(plotter, cylinder, solid, matrix)
         if left:
-            negative, positive = cylinder.clip(
+            # Open at the seam, with unit lengths on [-1, 0] and [0, 1].
+            negative, positive = cylinder.scale((2, 1, 1), inplace=False).clip(
                 normal=(1, 0, 0), origin=(0, 0, 0), return_clipped=True
             )
             _add_glyphs(plotter, negative, left, matrix)

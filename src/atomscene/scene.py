@@ -64,7 +64,7 @@ class BondStyle:
     Attributes:
         pair: One-based indices into the input structure.
         width: Cylinder diameter in Å.
-        color: Hex RGB color, or `atoms` to use each endpoint's color on its half.
+        color: Hex RGB color, or `atoms` to use each endpoint's color on its side.
         visible: Whether to draw the bond.
         material: Resolved Phong material.
         shift: Integer cell offset. Add `shift @ cell` to the second atom's
@@ -287,12 +287,27 @@ def _validate_settings(config, has_cell):
         )
 
 
-def _bond_segments(scene, bond):
+def _bond_segments(scene, bond, *, split_colors=False):
+    """Keep ordinary bonds whole for framing and split periodic bonds in both views."""
     start, end = scene.positions[np.asarray(bond.pair) - 1]
-    if any(bond.shift):
-        half = (end - start + np.asarray(bond.shift) @ scene.cell) / 2
-        return (start, start + half), (end - half, end)
-    return ((start, end),)
+    periodic = any(bond.shift)
+    if not periodic and not split_colors:
+        return ((start, end),)
+
+    offset = np.asarray(bond.shift) @ scene.cell if periodic else 0
+    image_end = end + offset
+    midpoint = (start + image_end) / 2
+    if bond.color == "atoms":
+        first, second = (scene.atoms[index - 1] for index in bond.pair)
+        r1, r2 = (
+            atom.draw_radius if atom.visible and atom.material.opacity > 0 else 0
+            for atom in (first, second)
+        )
+        axis = image_end - start
+        length = np.linalg.norm(axis)
+        if length > r1 + r2:
+            midpoint += axis / length * (r1 - r2) / 2
+    return (start, midpoint), (midpoint - offset, end)
 
 
 def _cell_segments(scene):

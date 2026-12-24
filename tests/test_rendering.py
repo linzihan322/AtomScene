@@ -81,6 +81,42 @@ def test_split_bond_uses_endpoint_colors_with_uniform_opacity(tmp_path):
     np.testing.assert_allclose(bond[:, 3], 0.7 * 255, atol=2)
 
 
+@pytest.mark.parametrize("periodic", [False, True])
+def test_bond_colors_split_the_gap_between_drawn_spheres(tmp_path, periodic):
+    atoms = Atoms(
+        "OH",
+        positions=[[1, 2, 2], [5 if periodic else 3, 2, 2]],
+        cell=[6, 4, 4],
+        pbc=[periodic, False, False],
+    )
+    config = settings(
+        atoms=[
+            {
+                "selector": "all",
+                "display_radius": "covalent",
+                "covalent_radius": 1,
+                "material": {"ambient": 0, "diffuse": 0, "specular": 0},
+            },
+            {"selector": "O", "scale": 1.1, "color": "#ff0000"},
+            {"selector": "H", "scale": 0.2, "color": "#0000ff"},
+        ],
+        bonding=[{"between": ["all", "all"], "cutoff": 2.1}],
+        bonds=[
+            {
+                "between": ["all", "all"],
+                "width": 0.16,
+                "material": {"ambient": 1, "diffuse": 0, "specular": 0},
+            }
+        ],
+        cell={"visible": False},
+    )
+    row = pixels(atoms, config, tmp_path)[60]
+    red = np.count_nonzero(row[:, 0])
+    blue = np.count_nonzero(row[:, 2])
+    assert red > 3
+    assert red == pytest.approx(blue, abs=2)
+
+
 def test_periodic_bonds_draw_only_the_two_half_bonds(tmp_path):
     atoms = Atoms(
         "OH",
